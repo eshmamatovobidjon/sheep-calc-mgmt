@@ -3,17 +3,22 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Query, status
 
 from sheepbot.api import texts
-from sheepbot.api.auth import CurrentUser
+from sheepbot.api.auth import CurrentUser, UploadUser
 from sheepbot.api.deps import Session
 from sheepbot.api.schemas import (
+    RowResultOut,
     TripClientRowOut,
     TripEconomicsRowOut,
+    TripInput,
     TripListItemOut,
     TripPageOut,
+    TripPreviewOut,
     TripProductRowOut,
     TripPurchaseRowOut,
+    TripSavedOut,
     TripSummaryOut,
 )
+from sheepbot.api.trip_form import validated
 from sheepbot.reports.data import PurchaseTypeRow, trip_summary_data
 from sheepbot.services import trips
 
@@ -47,6 +52,52 @@ async def list_trips(
         ],
         total=await trips.count_trips(session),
     )
+
+
+@router.post("/trips/preview")
+async def preview_trip(body: TripInput, _: UploadUser, session: Session) -> TripPreviewOut:
+    """Validate like an uploaded file and calculate like the bot preview; saves nothing."""
+    preview = await trips.build_preview(session, validated(body))
+    t, c = preview.totals, preview.computed
+    return TripPreviewOut(
+        number=preview.number,
+        replaces_existing=preview.replaces_existing,
+        new_client_names=preview.new_client_names,
+        purchased_heads=t.purchases.heads,
+        purchased_net_kg=str(t.purchases.net_kg),
+        purchases_uzs=str(t.purchases.amount_uzs),
+        expenses_uzs=str(t.expenses_uzs),
+        sold_heads=t.sales.heads,
+        sold_net_kg=str(t.sales.net_kg),
+        sale_lines=t.sales.lines,
+        clients=len(t.sales_by_client),
+        revenue=str(t.revenue_uzs),
+        cost=str(t.cost_uzs),
+        profit=str(t.profit_uzs),
+        margin_pct=_opt(t.margin_pct),
+        purchases=[
+            RowResultOut(net_kg=str(line.net_kg), amount_uzs=str(line.amount_uzs))
+            for _, line in c.purchases
+        ],
+        expenses=[RowResultOut(amount_uzs=str(e.amount_uzs)) for e in c.expenses],
+        sales=[
+            RowResultOut(net_kg=str(s.line.net_kg), amount_uzs=str(s.line.amount_uzs))
+            for s in c.sales
+        ],
+    )
+
+
+@router.put("/trips/{number}")
+async def save_trip(
+    number: int, body: TripInput, user: UploadUser, session: Session
+) -> TripSavedOut:
+    """Create the trip, or replace the trip with this number (as a re-uploaded file does)."""
+    parsed = validated(body)
+    if parsed.number != number:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, texts.TRIP_NUMBER_MISMATCH)
+    await trips.save_trip(session, parsed, None, user)
+    await session.commit()
+    return TripSavedOut(number=number)
 
 
 def _purchase_out(row: PurchaseTypeRow) -> TripPurchaseRowOut:

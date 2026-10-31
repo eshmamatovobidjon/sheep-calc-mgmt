@@ -7,6 +7,7 @@ import { MorePage } from './pages/MorePage'
 import { PaymentFormPage } from './pages/PaymentFormPage'
 import { PaymentsPage } from './pages/PaymentsPage'
 import { ReportsPage } from './pages/ReportsPage'
+import { TripNewPage } from './pages/TripNewPage'
 import { TripPage } from './pages/TripPage'
 import { TripsPage } from './pages/TripsPage'
 import { UsersPage } from './pages/UsersPage'
@@ -24,6 +25,7 @@ export const router = createBrowserRouter([
       { path: 'payments', element: <PaymentsPage /> },
       { path: 'payments/new', element: <PaymentFormPage /> },
       { path: 'trips', element: <TripsPage /> },
+      { path: 'trips/new', element: <TripNewPage /> },
       { path: 'trips/:number', element: <TripPage /> },
       { path: 'more', element: <MorePage /> },
       { path: 'debtors', element: <DebtorsPage /> },

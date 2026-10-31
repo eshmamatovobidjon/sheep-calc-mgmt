@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { api } from '../api'
 import { ErrorState, Loading } from '../components'
 import { formatDate, formatPercent, formatUzs } from '../format'
+import { useCanUpload } from '../hooks'
 import { t } from '../texts'
 
 const PAGE_SIZE = 20
@@ -18,11 +19,19 @@ export function TripsPage() {
     },
   })
   const items = trips.data?.pages.flatMap((page) => page.items) ?? []
+  const canUpload = useCanUpload()
 
   return (
     <>
       <header className="page-header">
-        <h1>{t.tripsTitle}</h1>
+        <div className="header-row">
+          <h1>{t.tripsTitle}</h1>
+          {canUpload && (
+            <Link className="button small-button" to="/trips/new">
+              {t.newTrip}
+            </Link>
+          )}
+        </div>
       </header>
       {trips.isPending ? (
         <Loading />

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Not started |
+| Status | Done (2026-10-31) |
 | Depends on | 12 |
 | Unblocks | 14 |
 | Read first | [Roadmap](../mini-app-plan.md), [target architecture](../mini-app-architecture.md) sections 5, 8, 9; [original trip upload phase](phase-04-trip-upload.md) |
@@ -37,9 +37,11 @@ Drafts, autosave, versions, revision history, editing an existing trip in the fo
 
 ## Done When
 
-- [ ] A full trip can be entered and saved in the app, and totals match the Excel path exactly.
-- [ ] Manual checks pass on a phone and on desktop.
-- [ ] Ruff plus frontend lint/typecheck/build pass.
+- [x] A full trip can be entered and saved in the app, and totals match the Excel path exactly.
+- [x] Manual checks pass on a phone and on desktop (390 px viewport in the browser; not yet inside real Telegram).
+- [x] Ruff plus frontend lint/typecheck/build pass.
+
+Handoff: see AGENTS.md, Phase 13.
 
 ## Handoff
 

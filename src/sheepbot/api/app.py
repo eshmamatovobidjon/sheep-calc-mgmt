@@ -10,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from sheepbot.api import texts
+from sheepbot.api.errors import FieldErrors
 from sheepbot.api.routers import clients, health, me, payments, reports, trips, users
 from sheepbot.api.telegram import get_bot
 from sheepbot.config import get_settings
@@ -58,6 +59,12 @@ def _field_message(error: dict) -> str:
     return template.format(**error.get("ctx", {}))
 
 
+async def _field_errors(_: Request, exc: FieldErrors) -> JSONResponse:
+    return JSONResponse(
+        {"detail": exc.detail, "fields": exc.fields}, status.HTTP_422_UNPROCESSABLE_CONTENT
+    )
+
+
 async def _validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:
     fields = {_field_path(tuple(e["loc"])): _field_message(e) for e in exc.errors()}
     return JSONResponse(
@@ -101,6 +108,7 @@ def create_app() -> FastAPI:
     )
     app.add_exception_handler(StarletteHTTPException, _http_error)
     app.add_exception_handler(RequestValidationError, _validation_error)
+    app.add_exception_handler(FieldErrors, _field_errors)
     app.add_exception_handler(Exception, _server_error)
     app.include_router(health.router, prefix=API_PREFIX, tags=["system"])
     app.include_router(me.router, prefix=API_PREFIX, tags=["me"])

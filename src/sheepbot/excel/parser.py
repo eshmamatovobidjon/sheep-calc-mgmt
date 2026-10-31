@@ -1,6 +1,10 @@
-"""Trip .xlsx -> ParsedTrip or a list of errors. No DB access; driven by template_spec."""
+"""Trip input -> ParsedTrip or a list of errors. No DB access; driven by template_spec.
 
-from collections.abc import Iterator, Sequence
+The workbook reader produces a RawTrip; validate_trip() checks it. The Mini App form builds a
+RawTrip from its fields, so Excel and the form share exactly the same validation.
+"""
+
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
@@ -10,6 +14,7 @@ from typing import Any
 from openpyxl import load_workbook
 from openpyxl.workbook.workbook import Workbook
 
+from sheepbot.domain import calculations as calc
 from sheepbot.domain.catalog import PRODUCT_CATALOG
 from sheepbot.domain.enums import ANIMAL_TYPE_LABELS, CURRENCY_LABELS, AnimalType, Currency
 from sheepbot.domain.formatting import parse_date
@@ -18,6 +23,8 @@ from sheepbot.excel.template_spec import (
     FIRST_DATA_ROW,
     PURCHASES_SHEET,
     SALES_SHEET,
+    SHEET_PURCHASES,
+    SHEET_SALES,
     TRIP_SHEET,
     ColumnKind,
     ColumnSpec,
@@ -42,6 +49,8 @@ MSG_GE = "должно быть не меньше {limit}"
 MSG_NO_ROWS = "нет данных — заполните хотя бы одну строку"
 MSG_TOO_MANY_ROWS = "слишком много строк (максимум {limit})"
 MSG_HEADS_REQUIRED = "не заполнено (обязательно для туши {product})"
+MSG_PURCHASE_NET = "скидка не меньше веса брутто — вес нетто не больше 0"
+MSG_SALE_NET = "вес нетто не больше 0 (брутто − голов × {discount} кг)"
 
 PRODUCTS = {p.code: p for p in PRODUCT_CATALOG}
 ANIMAL_BY_LABEL = {label: animal for animal, label in ANIMAL_TYPE_LABELS.items()}
@@ -54,6 +63,7 @@ class ParseError:
     row: int | None
     column: str | None
     message: str
+    key: str | None = None  # template_spec column key, for mapping errors to form fields
 
     def __str__(self) -> str:
         parts = []
@@ -122,6 +132,23 @@ class ParseResult:
     too_many_errors: bool = False
 
 
+RawRows = list[tuple[int, dict[str, Any]]]
+
+
+@dataclass(slots=True)
+class RawTrip:
+    """Unconverted values keyed by template_spec column keys.
+
+    `None` for a part means it could not be read (missing sheet or wrong headers) and is
+    skipped; table rows carry their source row number.
+    """
+
+    trip: dict[str, Any] | None
+    purchases: RawRows | None
+    expenses: RawRows | None
+    sales: RawRows | None
+
+
 class _TooManyErrors(Exception):
     pass
 
@@ -131,11 +158,18 @@ class _Errors:
         self.items: list[ParseError] = []
         self.truncated = False
 
-    def add(self, sheet: str | None, row: int | None, column: str | None, message: str) -> None:
+    def add(
+        self,
+        sheet: str | None,
+        row: int | None,
+        column: ColumnSpec | None,
+        message: str,
+    ) -> None:
         if len(self.items) >= MAX_ERRORS:
             self.truncated = True
             raise _TooManyErrors
-        self.items.append(ParseError(sheet, row, column, message))
+        header, key = (column.header, column.key) if column else (None, None)
+        self.items.append(ParseError(sheet, row, header, message, key))
 
 
 # --- cell conversion ---
@@ -175,7 +209,13 @@ def _to_date(value: Any) -> date | None:
     if isinstance(value, date):
         return value
     if isinstance(value, str):
-        return parse_date(value)
+        text = value.strip()
+        if len(text) == 10 and text[4] == "-":  # ISO dates from the Mini App form
+            try:
+                return date.fromisoformat(text)
+            except ValueError:
+                return None
+        return parse_date(text)
     return None
 
 
@@ -233,7 +273,7 @@ def _convert(column: ColumnSpec, raw: Any) -> tuple[Any, str | None]:
     raise AssertionError(column.kind)
 
 
-# --- sheet reading ---
+# --- workbook reading (raw values only) ---
 
 
 def _rows(
@@ -243,21 +283,7 @@ def _rows(
         yield tuple(values) + (None,) * (width - len(values))
 
 
-def _parse_record(
-    sheet: SheetSpec, row_no: int, values: Sequence[Any], errors: _Errors
-) -> dict[str, Any] | None:
-    record: dict[str, Any] = {}
-    ok = True
-    for column, raw in zip(sheet.columns, values, strict=False):
-        value, message = _convert(column, raw)
-        if message:
-            errors.add(sheet.name, row_no, column.header, message)
-            ok = False
-        record[column.key] = value
-    return record if ok else None
-
-
-def _parse_trip_sheet(wb: Workbook, sheet_name: str, errors: _Errors) -> dict[str, Any] | None:
+def _read_trip_sheet(wb: Workbook, sheet_name: str, errors: _Errors) -> dict[str, Any] | None:
     last_row = FIRST_DATA_ROW + len(TRIP_SHEET.columns) - 1
     rows = list(_rows(wb, sheet_name, 2, max_row=last_row))
     record: dict[str, Any] = {}
@@ -270,17 +296,11 @@ def _parse_trip_sheet(wb: Workbook, sheet_name: str, errors: _Errors) -> dict[st
             errors.add(TRIP_SHEET.name, row_no, None, message)
             ok = False
             continue
-        value, message = _convert(column, raw)
-        if message:
-            errors.add(TRIP_SHEET.name, row_no, column.header, message)
-            ok = False
-        record[column.key] = value
+        record[column.key] = raw
     return record if ok else None
 
 
-def _parse_table(
-    wb: Workbook, sheet_name: str, sheet: SheetSpec, errors: _Errors, need_rows: bool
-) -> list[tuple[int, dict[str, Any]]]:
+def _read_table(wb: Workbook, sheet_name: str, sheet: SheetSpec, errors: _Errors) -> RawRows | None:
     width = len(sheet.columns)
     rows = _rows(wb, sheet_name, width)
     header = next(rows, (None,) * width)
@@ -289,29 +309,99 @@ def _parse_table(
         if normalize_header(_to_text(found or "")) != normalize_header(column.header):
             found_text = _to_text(found) if found is not None else ""
             message = MSG_HEADER.format(expected=column.header, found=found_text)
-            errors.add(sheet.name, 1, column.header, message)
+            errors.add(sheet.name, 1, column, message)
             header_ok = False
     if not header_ok:
-        return []
+        return None
 
-    records: list[tuple[int, dict[str, Any]]] = []
-    seen = 0
+    records: RawRows = []
     for row_no, values in enumerate(rows, start=FIRST_DATA_ROW):
         if all(_is_empty(v) for v in values):
             break
-        if seen >= MAX_ROWS:
+        if len(records) >= MAX_ROWS:
             errors.add(sheet.name, None, None, MSG_TOO_MANY_ROWS.format(limit=MAX_ROWS))
             break
-        seen += 1
-        if (record := _parse_record(sheet, row_no, values, errors)) is not None:
-            records.append((row_no, record))
-    if need_rows and seen == 0:
-        errors.add(sheet.name, None, None, MSG_NO_ROWS)
+        records.append((row_no, {c.key: v for c, v in zip(sheet.columns, values, strict=True)}))
     return records
 
 
-def _sale_rows(records: list[tuple[int, dict[str, Any]]], errors: _Errors) -> list[SaleRow]:
-    heads_header = SALES_SHEET.column("heads").header
+def _read_workbook(wb: Workbook, errors: _Errors) -> RawTrip:
+    by_key = {normalize_header(name): name for name in wb.sheetnames}
+    names: dict[str, str] = {}
+    for spec in (TRIP_SHEET, PURCHASES_SHEET, EXPENSES_SHEET, SALES_SHEET):
+        actual = by_key.get(normalize_header(spec.name))
+        if actual is None:
+            errors.add(spec.name, None, None, MSG_SHEET_MISSING)
+        else:
+            names[spec.name] = actual
+
+    def table(spec: SheetSpec) -> RawRows | None:
+        return _read_table(wb, names[spec.name], spec, errors) if spec.name in names else None
+
+    trip = (
+        _read_trip_sheet(wb, names[TRIP_SHEET.name], errors) if TRIP_SHEET.name in names else None
+    )
+    return RawTrip(trip, table(PURCHASES_SHEET), table(EXPENSES_SHEET), table(SALES_SHEET))
+
+
+# --- validation (shared by the workbook and the Mini App form) ---
+
+
+def _validate_record(
+    sheet: SheetSpec, row_no: int | None, raw: dict[str, Any], errors: _Errors
+) -> dict[str, Any] | None:
+    record: dict[str, Any] = {}
+    ok = True
+    for index, column in enumerate(sheet.columns):
+        value, message = _convert(column, raw.get(column.key))
+        if message:
+            # Key/value sheet: each field has its own row.
+            row = row_no if row_no is not None else FIRST_DATA_ROW + index
+            errors.add(sheet.name, row, column, message)
+            ok = False
+        record[column.key] = value
+    return record if ok else None
+
+
+def _validate_table(
+    sheet: SheetSpec, rows: RawRows | None, errors: _Errors, need_rows: bool
+) -> RawRows:
+    if rows is None:
+        return []
+    if need_rows and not rows:
+        errors.add(sheet.name, None, None, MSG_NO_ROWS)
+    valid: RawRows = []
+    for row_no, raw in rows:
+        if (record := _validate_record(sheet, row_no, raw, errors)) is not None:
+            valid.append((row_no, record))
+    return valid
+
+
+def _purchase_rows(records: RawRows, errors: _Errors) -> list[PurchaseRow]:
+    result = []
+    for row_no, r in records:
+        if calc.purchase_net_kg(r["gross_kg"], r["discount_kg"]) <= 0:
+            errors.add(
+                SHEET_PURCHASES, row_no, PURCHASES_SHEET.column("discount_kg"), MSG_PURCHASE_NET
+            )
+            continue
+        result.append(
+            PurchaseRow(
+                row_no=row_no,
+                date=r["date"],
+                animal_type=ANIMAL_BY_LABEL[r["animal_type"]],
+                heads=r["heads"],
+                gross_kg=r["gross_kg"],
+                discount_kg=r["discount_kg"],
+                price_kzt=r["price_kzt"],
+                note=r["note"],
+            )
+        )
+    return result
+
+
+def _sale_rows(records: RawRows, errors: _Errors) -> list[SaleRow]:
+    heads_column = SALES_SHEET.column("heads")
     result = []
     for row_no, r in records:
         product = PRODUCTS[r["product"]]
@@ -320,7 +410,11 @@ def _sale_rows(records: list[tuple[int, dict[str, Any]]], errors: _Errors) -> li
             heads = None
         elif heads is None:
             message = MSG_HEADS_REQUIRED.format(product=product.code)
-            errors.add(SALES_SHEET.name, row_no, heads_header, message)
+            errors.add(SHEET_SALES, row_no, heads_column, message)
+            continue
+        if calc.sale_net_kg(r["gross_kg"], heads, product.discount_per_head) <= 0:
+            message = MSG_SALE_NET.format(discount=str(product.discount_per_head).replace(".", ","))
+            errors.add(SHEET_SALES, row_no, SALES_SHEET.column("gross_kg"), message)
             continue
         result.append(
             SaleRow(
@@ -338,37 +432,11 @@ def _sale_rows(records: list[tuple[int, dict[str, Any]]], errors: _Errors) -> li
     return result
 
 
-def _parse(wb: Workbook, errors: _Errors) -> ParsedTrip | None:
-    by_key = {normalize_header(name): name for name in wb.sheetnames}
-    names: dict[str, str] = {}
-    for spec in (TRIP_SHEET, PURCHASES_SHEET, EXPENSES_SHEET, SALES_SHEET):
-        actual = by_key.get(normalize_header(spec.name))
-        if actual is None:
-            errors.add(spec.name, None, None, MSG_SHEET_MISSING)
-        else:
-            names[spec.name] = actual
-
-    def table(spec: SheetSpec, need_rows: bool) -> list[tuple[int, dict[str, Any]]]:
-        if spec.name not in names:
-            return []
-        return _parse_table(wb, names[spec.name], spec, errors, need_rows)
-
-    trip = (
-        _parse_trip_sheet(wb, names[TRIP_SHEET.name], errors) if TRIP_SHEET.name in names else None
+def _validate(raw: RawTrip, errors: _Errors) -> ParsedTrip | None:
+    trip = _validate_record(TRIP_SHEET, None, raw.trip, errors) if raw.trip is not None else None
+    purchases = _purchase_rows(
+        _validate_table(PURCHASES_SHEET, raw.purchases, errors, True), errors
     )
-    purchases = [
-        PurchaseRow(
-            row_no=row_no,
-            date=r["date"],
-            animal_type=ANIMAL_BY_LABEL[r["animal_type"]],
-            heads=r["heads"],
-            gross_kg=r["gross_kg"],
-            discount_kg=r["discount_kg"],
-            price_kzt=r["price_kzt"],
-            note=r["note"],
-        )
-        for row_no, r in table(PURCHASES_SHEET, need_rows=True)
-    ]
     expenses = [
         ExpenseRow(
             row_no=row_no,
@@ -378,9 +446,9 @@ def _parse(wb: Workbook, errors: _Errors) -> ParsedTrip | None:
             currency=CURRENCY_BY_LABEL[r["currency"]],
             note=r["note"],
         )
-        for row_no, r in table(EXPENSES_SHEET, need_rows=False)
+        for row_no, r in _validate_table(EXPENSES_SHEET, raw.expenses, errors, False)
     ]
-    sales = _sale_rows(table(SALES_SHEET, need_rows=True), errors)
+    sales = _sale_rows(_validate_table(SALES_SHEET, raw.sales, errors, True), errors)
 
     if errors.items or trip is None:
         return None
@@ -397,6 +465,23 @@ def _parse(wb: Workbook, errors: _Errors) -> ParsedTrip | None:
     )
 
 
+def _result(errors: _Errors, trip: ParsedTrip | None) -> ParseResult:
+    if errors.items:
+        return ParseResult(None, errors.items, errors.truncated)
+    return ParseResult(trip)
+
+
+def validate_trip(raw: RawTrip) -> ParseResult:
+    """Validate raw values (e.g. from the Mini App form) with the template rules."""
+    errors = _Errors()
+    trip = None
+    try:
+        trip = _validate(raw, errors)
+    except _TooManyErrors:
+        trip = None
+    return _result(errors, trip)
+
+
 def parse_trip_workbook(data: bytes) -> ParseResult:
     try:
         wb = load_workbook(BytesIO(data), read_only=True, data_only=True)
@@ -406,11 +491,9 @@ def parse_trip_workbook(data: bytes) -> ParseResult:
     errors = _Errors()
     trip = None
     try:
-        trip = _parse(wb, errors)
+        trip = _validate(_read_workbook(wb, errors), errors)
     except _TooManyErrors:
         trip = None
     finally:
         wb.close()
-    if errors.items:
-        return ParseResult(None, errors.items, errors.truncated)
-    return ParseResult(trip)
+    return _result(errors, trip)

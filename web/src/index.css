@@ -532,6 +532,96 @@ select.input {
   color: var(--debt);
 }
 
+.grid-2 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0.75rem;
+}
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.input.invalid {
+  border-color: var(--debt);
+}
+
+.form-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.form-row {
+  border-bottom: 1px solid var(--separator);
+}
+
+.form-row.open {
+  background: var(--bg-secondary);
+  border-radius: 10px;
+}
+
+.row-toggle {
+  display: flex;
+  gap: 0.5rem;
+  width: 100%;
+  min-height: 44px;
+  padding: 0.5rem;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.row-summary {
+  overflow-wrap: anywhere;
+}
+
+.form-row-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 0 0.5rem 0.75rem;
+}
+
+.warning {
+  margin: 0;
+  padding: 0.6rem 0.85rem;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--debt) 12%, var(--bg));
+}
+
+.review {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.error-list {
+  margin: 0.25rem 0 0;
+  padding-left: 1rem;
+}
+
+.error-list .link-button {
+  color: var(--debt);
+  text-align: left;
+}
+
+.leave-bar {
+  position: fixed;
+  right: 0;
+  bottom: calc(var(--nav-height) + env(safe-area-inset-bottom));
+  left: 0;
+  z-index: 2;
+  padding: 0.75rem 1rem;
+  background: var(--bg);
+  border-top: 2px solid var(--debt);
+}
+
 @media (min-width: 720px) {
   .card,
   .list {

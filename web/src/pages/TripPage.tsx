@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router'
 import { api } from '../api'
-import { BackLink, ErrorState, Loading } from '../components'
+import { BackLink, ErrorState, Loading, Notice } from '../components'
 import { formatAmount, formatDate, formatPercent, formatRate, formatUzs } from '../format'
 import { useMe } from '../hooks'
 import { t } from '../texts'
@@ -53,6 +53,7 @@ export function TripPage() {
   return (
     <>
       <BackLink fallback="/trips" />
+      <Notice />
       <article className="card">
         <h1>{t.tripNumber(d.number)}</h1>
         <p className="muted small">

@@ -32,7 +32,100 @@ export type ClientDetail = ClientBalance & { phone: string | null }
 
 export type Option = { value: string; label: string }
 
-export type Catalog = { payment_methods: Option[] }
+export type CatalogProduct = {
+  code: string
+  name: string
+  category: string
+  animal_type: string | null
+  discount_per_head: string
+}
+
+export type Catalog = {
+  payment_methods: Option[]
+  animal_types: Option[]
+  currencies: Option[]
+  products: CatalogProduct[]
+}
+
+/** Trip form values, same keys and units as the Excel template; '' = empty. */
+export type TripHeaderValues = {
+  number: string
+  departure_date: string
+  arrival_date: string
+  rate_kzt: string
+  rate_usd: string
+  note: string
+}
+export type PurchaseValues = {
+  date: string
+  animal_type: string
+  heads: string
+  gross_kg: string
+  discount_kg: string
+  price_kzt: string
+  note: string
+}
+export type ExpenseValues = {
+  item: string
+  qty: string
+  unit_price: string
+  currency: string
+  note: string
+}
+export type SaleValues = {
+  day: string
+  date: string
+  client: string
+  product: string
+  heads: string
+  gross_kg: string
+  price_thousand_uzs: string
+  note: string
+}
+export type TripFormValues = {
+  trip: TripHeaderValues
+  purchases: PurchaseValues[]
+  expenses: ExpenseValues[]
+  sales: SaleValues[]
+}
+
+export type RowResult = { net_kg: string | null; amount_uzs: string }
+
+export type TripPreview = {
+  number: number
+  replaces_existing: boolean
+  new_client_names: string[]
+  purchased_heads: number
+  purchased_net_kg: string
+  purchases_uzs: string
+  expenses_uzs: string
+  sold_heads: number
+  sold_net_kg: string
+  sale_lines: number
+  clients: number
+  revenue: string
+  cost: string
+  profit: string
+  margin_pct: string | null
+  purchases: RowResult[]
+  expenses: RowResult[]
+  sales: RowResult[]
+}
+
+function emptyToNull<T extends Record<string, string>>(values: T): Record<string, string | null> {
+  return Object.fromEntries(
+    Object.entries(values).map(([key, value]) => [key, value.trim() === '' ? null : value.trim()]),
+  )
+}
+
+function tripBody(form: TripFormValues) {
+  return {
+    trip: emptyToNull(form.trip),
+    purchases: form.purchases.map(emptyToNull),
+    expenses: form.expenses.map(emptyToNull),
+    sales: form.sales.map(emptyToNull),
+  }
+}
 
 export type LedgerLine = {
   date: string
@@ -273,6 +366,9 @@ export const api = {
   trips: (params: { offset: number; limit: number }) =>
     request<TripPage>(`/trips?offset=${params.offset}&limit=${params.limit}`),
   trip: (number: number) => request<TripSummary>(`/trips/${number}`),
+  previewTrip: (form: TripFormValues) => send<TripPreview>('POST', '/trips/preview', tripBody(form)),
+  saveTrip: (number: number, form: TripFormValues) =>
+    send<{ number: number }>('PUT', `/trips/${number}`, tripBody(form)),
   debtors: () => request<Debtors>('/debtors'),
   downloadReport: (report: ReportRequest) => download(reportPath(report, false)),
   sendReport: (report: ReportRequest) =>

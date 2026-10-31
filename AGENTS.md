@@ -41,7 +41,7 @@ Next requested delivery track: a Telegram Mini App in this repository plus Postg
 | 10 | [Mini App shell and client list](docs/phases/phase-10-mini-app-shell.md) | 09 | - | Done |
 | 11 | [Mini App clients and payments](docs/phases/phase-11-mini-app-clients-payments.md) | 10 | - | Done |
 | 12 | [Reports and users](docs/phases/phase-12-mini-app-reports-users.md) | 11 | - | Done |
-| 13 | [Trip entry form](docs/phases/phase-13-trip-workspace.md) | 12 | - | Not started |
+| 13 | [Trip entry form](docs/phases/phase-13-trip-workspace.md) | 12 | - | Done |
 | 14 | [Trip editing and Excel in the Mini App](docs/phases/phase-14-trip-publishing-excel.md) | 13 | - | Not started |
 | 15 | [Server deployment](docs/phases/phase-15-mini-app-rollout.md) | 14 | - | Deferred |
 
@@ -293,3 +293,11 @@ Each phase appends a short entry here when done: what was built, deviations from
 - Permissions: trips and debtors for any permission (Upload users need them for daily work; the bot's `/trips` stays View-only); report files need View; users need admin.
 - Verified: trip list/summary equal the Phase 03 table (101: cost 1 868 413 480, revenue 1 990 946 550, 6,6 %; 102: 8,5 %); debtors debt − credit = net; all three reports as PDF and XLSX with correct type, Cyrillic file name and `no-store`; send-to-chat delivered two test files to the admin's chat; bad range/format and missing client/trip handled; user transitions (approve by double tap → one change, toggle, block with confirmation, unblock, reject, admin protected, failed notifications to fake IDs only logged); Docker API matrix with signed initData: Upload-only 403 on report files and users, View-only 403 on users. UI checked at 390 px. Probe users removed.
 - Not verified: the browser "Скачать" save dialog (the integrated browser doesn't expose downloads; the request returns 200) and the Phase 11/12 screens inside real Telegram.
+
+### Phase 13 — Trip entry form
+
+- Built: parser split into `_read_workbook` → `RawTrip` and `validate_trip(raw)`; `ParseError.key`; ISO dates accepted; new net-kg checks for purchases (`discount_kg`) and sales (`gross_kg`). `api/trip_form.py` (`raw_trip`, `field_errors`, `validated`), `api/errors.py:FieldErrors`, `POST /trips/preview`, `PUT /trips/{number}`; `TripPreview.computed`; `save_trip(session, parsed, upload | None, user)`; Alembic `0002` makes `trip.upload_id` nullable. Web: `src/trip-form/` (`TripForm.tsx`, `editors.tsx`, `values.ts`), `pages/TripNewPage.tsx`, "Новый рейс" on the trips list (Upload), save notice on the trip page. Contracts: architecture sections 6, 8, 9a, 9b.
+- **Input shape:** the template's column keys and units, all values strings (sale price in thousand UZS/kg, ISO dates). Validation is not copied: the API turns JSON into the parser's `RawTrip` with row numbers starting at 2, so Excel and the form give identical messages. Errors map to `section[i].key` paths for the form.
+- Phase 14 should reuse `TripForm` (`initial` prop; dirty = changed from the initial value) and the same preview/PUT; `save_trip` still needs an `upload` argument when a file is the source.
+- Verified (dev API + browser at 390 px): demo 101 sent through the form API as trip 201 gave totals identical to the Excel upload (cost 1 868 413 480, revenue 1 990 946 550, profit 122 533 070); re-save replaced it without duplicate clients; `upload_id` null. Errors map to the right row/field (missing heads, negative net kg, bad date, bad number), sheet-level errors to the section; mismatched number → 422. In the UI: a 1-purchase/2-sale trip with a new client, error link opens the row, totals correct (22 865 000 / 39 328 000), Save hidden after an edit until rechecked, leave guard, save → trip page with notice, list refreshed; by-product rows hide heads. View-only user: 403 on preview and save. Demo files still parse to 10/6/51 and 9/6/56 rows. Docker rebuilt (DB at `0002`). Test trips and the test client were deleted.
+- Not verified: typing all 76 rows of demo 101 by hand in the UI (the API comparison covers the totals), and the form inside real Telegram.

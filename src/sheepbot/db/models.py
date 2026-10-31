@@ -94,9 +94,10 @@ class Trip(IdMixin, TimestampMixin, Base):
     rate_kzt: Mapped[Decimal] = mapped_column(RATE)
     rate_usd: Mapped[Decimal] = mapped_column(RATE)
     note: Mapped[str | None] = mapped_column(String(1000))
-    upload_id: Mapped[int] = mapped_column(ForeignKey("upload.id"))
+    # None for trips entered in the Mini App form.
+    upload_id: Mapped[int | None] = mapped_column(ForeignKey("upload.id"))
 
-    upload: Mapped[Upload] = relationship()
+    upload: Mapped[Upload | None] = relationship()
     purchases: Mapped[list[Purchase]] = relationship(
         back_populates="trip",
         cascade=TRIP_CHILD_CASCADE,

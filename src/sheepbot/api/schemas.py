@@ -2,6 +2,7 @@
 
 import re
 from datetime import date, datetime
+from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -284,3 +285,85 @@ class UserUpdateIn(InputModel):
     can_upload: bool | None = None
     can_view: bool | None = None
     status: UserStatus | None = None
+
+
+# --- Trip form: raw values with template_spec keys and units; validated like an Excel file ---
+
+Cell = Annotated[str | None, Field(default=None, max_length=100)]
+Note = Annotated[str | None, Field(default=None, max_length=1000)]
+MAX_TRIP_ROWS = 5000
+
+
+class TripHeaderIn(InputModel):
+    number: Cell
+    departure_date: Cell
+    arrival_date: Cell
+    rate_kzt: Cell
+    rate_usd: Cell
+    note: Note
+
+
+class PurchaseIn(InputModel):
+    date: Cell
+    animal_type: Cell  # label, e.g. "Совлик"
+    heads: Cell
+    gross_kg: Cell
+    discount_kg: Cell  # kg for the whole batch
+    price_kzt: Cell  # KZT per kg
+    note: Note
+
+
+class ExpenseIn(InputModel):
+    item: Cell
+    qty: Cell  # empty = 1
+    unit_price: Cell
+    currency: Cell  # KZT / USD / UZS
+    note: Note
+
+
+class SaleIn(InputModel):
+    day: Cell
+    date: Cell
+    client: Cell
+    product: Cell  # product code, e.g. "SOV (-1KG)"
+    heads: Cell
+    gross_kg: Cell
+    price_thousand_uzs: Cell  # thousand UZS per kg, as in the template
+    note: Note
+
+
+class TripInput(InputModel):
+    trip: TripHeaderIn
+    purchases: list[PurchaseIn] = Field(default_factory=list, max_length=MAX_TRIP_ROWS)
+    expenses: list[ExpenseIn] = Field(default_factory=list, max_length=MAX_TRIP_ROWS)
+    sales: list[SaleIn] = Field(default_factory=list, max_length=MAX_TRIP_ROWS)
+
+
+class RowResultOut(BaseModel):
+    net_kg: str | None = None
+    amount_uzs: str
+
+
+class TripPreviewOut(BaseModel):
+    number: int
+    replaces_existing: bool
+    new_client_names: list[str]
+    purchased_heads: int
+    purchased_net_kg: str
+    purchases_uzs: str
+    expenses_uzs: str
+    sold_heads: int
+    sold_net_kg: str
+    sale_lines: int
+    clients: int
+    revenue: str
+    cost: str
+    profit: str
+    margin_pct: str | None
+    purchases: list[RowResultOut]
+    expenses: list[RowResultOut]
+    sales: list[RowResultOut]
+
+
+class TripSavedOut(BaseModel):
+    number: int

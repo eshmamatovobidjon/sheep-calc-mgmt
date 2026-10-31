@@ -13,6 +13,8 @@ type WebApp = {
   ready(): void
   expand(): void
   isVersionAtLeast(version: string): boolean
+  enableClosingConfirmation(): void
+  disableClosingConfirmation(): void
   BackButton: BackButton
 }
 
@@ -34,6 +36,13 @@ export const nativeBackButton = Boolean(insideTelegram && webApp?.isVersionAtLea
 export function initTelegram(): void {
   webApp?.ready()
   webApp?.expand()
+}
+
+/** Ask before Telegram closes the app (unsaved form); no-op outside Telegram. */
+export function setClosingConfirmation(enabled: boolean): void {
+  if (!insideTelegram || !webApp?.isVersionAtLeast('6.2')) return
+  if (enabled) webApp.enableClosingConfirmation()
+  else webApp.disableClosingConfirmation()
 }
 
 /** Shows Telegram's native back button while `visible` (no-op outside Telegram); returns cleanup. */

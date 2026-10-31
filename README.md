@@ -6,7 +6,7 @@ Telegram bot for a sheep-meat trading business: trip uploads from an Excel templ
 
 The [Mini App and PostgreSQL roadmap](docs/mini-app-plan.md) defines phases 08-15: PostgreSQL, an authenticated API, client/payment screens, reports and user admin, trip entry and editing in the app, and server deployment. It is sized for a small team. The [target architecture](docs/mini-app-architecture.md) records the implementation contracts.
 
-Phases 08-12 are done (PostgreSQL, API with Telegram login, Mini App with clients, payments, trips, reports and user admin); trip entry in the app (13-14) and server deployment (15) are planned. Next is [Phase 13](docs/phases/phase-13-trip-workspace.md).
+Phases 08-13 are done (PostgreSQL, API with Telegram login, Mini App with clients, payments, trips, reports, user admin and a trip entry form); trip editing and Excel in the app (14) and server deployment (15) are planned. Next is [Phase 14](docs/phases/phase-14-trip-publishing-excel.md).
 
 ## Run locally
 

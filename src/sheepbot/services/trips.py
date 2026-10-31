@@ -151,6 +151,7 @@ class TripPreview:
     totals: TripTotals
     replaces_existing: bool
     new_client_names: list[str]
+    computed: ComputedTrip
 
 
 async def build_preview(session: AsyncSession, parsed: ParsedTrip) -> TripPreview:
@@ -167,13 +168,17 @@ async def build_preview(session: AsyncSession, parsed: ParsedTrip) -> TripPrevie
         totals=computed.totals,
         replaces_existing=existing is not None,
         new_client_names=[name for key, name in names.items() if key not in known],
+        computed=computed,
     )
 
 
 async def save_trip(
-    session: AsyncSession, parsed: ParsedTrip, upload: Upload, user: BotUser
+    session: AsyncSession, parsed: ParsedTrip, upload: Upload | None, user: BotUser
 ) -> Trip:
-    """Replace any trip with the same number, create missing clients, insert all rows."""
+    """Replace any trip with the same number, create missing clients, insert all rows.
+
+    `upload` is None for trips entered in the Mini App form.
+    """
     computed = compute_trip(parsed, await _products(session))
 
     existing = await session.scalar(select(Trip).where(Trip.number == parsed.number))
@@ -194,7 +199,7 @@ async def save_trip(
         rate_kzt=parsed.rate_kzt,
         rate_usd=parsed.rate_usd,
         note=parsed.note,
-        upload_id=upload.id,
+        upload_id=upload.id if upload else None,
         purchases=[
             Purchase(
                 row_no=row.row_no,
@@ -243,7 +248,8 @@ async def save_trip(
         ],
     )
     session.add(trip)
-    set_upload_status(upload, UploadStatus.SAVED, parsed.number)
+    if upload is not None:
+        set_upload_status(upload, UploadStatus.SAVED, parsed.number)
     await session.flush()
     return trip
 
