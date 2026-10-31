@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Not started |
+| Status | Done (2026-10-31) |
 | Depends on | 13 |
 | Unblocks | 15; Release B |
 | Read first | [Roadmap](../mini-app-plan.md), [target architecture](../mini-app-architecture.md) section 8; [Phase 13](phase-13-trip-workspace.md) |
@@ -33,9 +33,11 @@ Drafts, version conflicts, revision history, trip deletion, approval workflow.
 
 ## Done When
 
-- [ ] Trips can be edited in the app and loaded from Excel in the app.
-- [ ] Manual checks pass; bot and app results agree.
-- [ ] Ruff plus frontend lint/typecheck/build pass.
+- [x] Trips can be edited in the app and loaded from Excel in the app.
+- [x] Manual checks pass; bot and app results agree.
+- [x] Ruff plus frontend lint/typecheck/build pass.
+
+Handoff: see AGENTS.md, Phase 14.
 
 ## Handoff
 

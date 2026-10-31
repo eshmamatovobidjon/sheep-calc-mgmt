@@ -91,9 +91,12 @@ export type TripFormValues = {
 
 export type RowResult = { net_kg: string | null; amount_uzs: string }
 
+export type Totals = { revenue: string; cost: string; profit: string; margin_pct: string | null }
+
 export type TripPreview = {
   number: number
   replaces_existing: boolean
+  existing: Totals | null
   new_client_names: string[]
   purchased_heads: number
   purchased_net_kg: string
@@ -126,6 +129,29 @@ function tripBody(form: TripFormValues) {
     sales: form.sales.map(emptyToNull),
   }
 }
+
+type Nullable<T> = { [K in keyof T]: T[K] | null }
+type TripInputBody = {
+  trip: Nullable<TripHeaderValues>
+  purchases: Nullable<PurchaseValues>[]
+  expenses: Nullable<ExpenseValues>[]
+  sales: Nullable<SaleValues>[]
+}
+
+function nullToEmpty<T extends Record<string, string>>(values: Nullable<T>): T {
+  return Object.fromEntries(Object.entries(values).map(([key, value]) => [key, value ?? ''])) as T
+}
+
+function formValues(body: TripInputBody): TripFormValues {
+  return {
+    trip: nullToEmpty(body.trip),
+    purchases: body.purchases.map(nullToEmpty),
+    expenses: body.expenses.map(nullToEmpty),
+    sales: body.sales.map(nullToEmpty),
+  }
+}
+
+export type ParsedUpload = { upload_id: number; file_name: string; values: TripFormValues }
 
 export type LedgerLine = {
   date: string
@@ -281,11 +307,14 @@ function reportPath(report: ReportRequest, send: boolean): string {
 export class ApiError extends Error {
   readonly status: number
   readonly fields: Record<string, string>
+  /** Problems without a form field, e.g. rows of an uploaded file. */
+  readonly errors: string[]
 
-  constructor(status: number, message: string, fields: Record<string, string> = {}) {
+  constructor(status: number, message: string, fields: Record<string, string> = {}, errors: string[] = []) {
     super(message)
     this.status = status
     this.fields = fields
+    this.errors = errors
   }
 
   get isAuth(): boolean {
@@ -311,7 +340,7 @@ async function fetchApi(path: string, init: RequestInit = {}): Promise<Response>
   if (!response.ok) {
     const body = await response.json().catch(() => null)
     const message = typeof body?.detail === 'string' ? body.detail : t.serverError
-    throw new ApiError(response.status, message, body?.fields ?? {})
+    throw new ApiError(response.status, message, body?.fields ?? {}, body?.errors ?? [])
   }
   return response
 }
@@ -367,8 +396,20 @@ export const api = {
     request<TripPage>(`/trips?offset=${params.offset}&limit=${params.limit}`),
   trip: (number: number) => request<TripSummary>(`/trips/${number}`),
   previewTrip: (form: TripFormValues) => send<TripPreview>('POST', '/trips/preview', tripBody(form)),
-  saveTrip: (number: number, form: TripFormValues) =>
-    send<{ number: number }>('PUT', `/trips/${number}`, tripBody(form)),
+  saveTrip: (number: number, form: TripFormValues, uploadId?: number) =>
+    send<{ number: number }>(
+      'PUT',
+      `/trips/${number}${uploadId === undefined ? '' : `?upload_id=${uploadId}`}`,
+      tripBody(form),
+    ),
+  tripInput: async (number: number) => formValues(await request<TripInputBody>(`/trips/${number}/input`)),
+  parseUpload: async (file: File): Promise<ParsedUpload> => {
+    const result = await request<{ upload_id: number; file_name: string; input: TripInputBody }>(
+      `/uploads/parse?${new URLSearchParams({ name: file.name })}`,
+      { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file },
+    )
+    return { upload_id: result.upload_id, file_name: result.file_name, values: formValues(result.input) }
+  },
   debtors: () => request<Debtors>('/debtors'),
   downloadReport: (report: ReportRequest) => download(reportPath(report, false)),
   sendReport: (report: ReportRequest) =>

@@ -289,7 +289,7 @@ class UserUpdateIn(InputModel):
 
 # --- Trip form: raw values with template_spec keys and units; validated like an Excel file ---
 
-Cell = Annotated[str | None, Field(default=None, max_length=100)]
+Cell = Annotated[str | None, Field(default=None, max_length=255)]
 Note = Annotated[str | None, Field(default=None, max_length=1000)]
 MAX_TRIP_ROWS = 5000
 
@@ -344,9 +344,17 @@ class RowResultOut(BaseModel):
     amount_uzs: str
 
 
+class TotalsOut(BaseModel):
+    revenue: str
+    cost: str
+    profit: str
+    margin_pct: str | None
+
+
 class TripPreviewOut(BaseModel):
     number: int
     replaces_existing: bool
+    existing: TotalsOut | None = None  # current totals of the trip that would be replaced
     new_client_names: list[str]
     purchased_heads: int
     purchased_net_kg: str
@@ -367,3 +375,9 @@ class TripPreviewOut(BaseModel):
 
 class TripSavedOut(BaseModel):
     number: int
+
+
+class UploadParsedOut(BaseModel):
+    upload_id: int
+    file_name: str
+    input: TripInput

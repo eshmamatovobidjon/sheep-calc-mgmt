@@ -28,10 +28,18 @@ export function TripForm({
   title,
   initial,
   onSaved,
+  uploadId,
+  originalNumber,
+  intro,
 }: {
   title: string
   initial: TripFormValues
   onSaved: (number: number) => void
+  /** Set when the values came from an uploaded file: saving links the trip to it. */
+  uploadId?: number
+  /** Set when editing an existing trip. */
+  originalNumber?: number
+  intro?: ReactNode
 }) {
   const queryClient = useQueryClient()
   const once = useSingleFlight()
@@ -67,7 +75,7 @@ export function TripForm({
   })
   const save = useMutation({
     mutationFn: ({ number, values }: { number: number; values: TripFormValues }) =>
-      api.saveTrip(number, values),
+      api.saveTrip(number, values, uploadId),
     onSuccess: async (result) => {
       await Promise.all(
         ['trips', 'trip', 'clients', 'client', 'ledger'].map((key) =>
@@ -153,6 +161,7 @@ export function TripForm({
   return (
     <div className="card form trip-form">
       <h1>{title}</h1>
+      {intro}
       <div className="tabs" role="tablist">
         {TABS.map((item) => (
           <button
@@ -261,7 +270,7 @@ export function TripForm({
               )}
             </div>
           )}
-          {fresh && <PreviewSummary preview={checked.preview} />}
+          {fresh && <PreviewSummary preview={checked.preview} originalNumber={originalNumber} />}
           {save.isError && (
             <p className="field-error" role="alert">
               {errorDetails(save.error).message}
@@ -320,14 +329,31 @@ function describePath(path: string): string {
   return index === null ? label : `${label}, ${t.rowN(index + 1)}`
 }
 
-function PreviewSummary({ preview }: { preview: TripPreview }) {
+function Change({ was, now, money }: { was: string | null; now: string | null; money?: boolean }) {
+  const show = (value: string | null) => (money ? formatUzs(value ?? '0') : formatPercent(value))
+  if (was === now) return <>{show(now)}</>
   return (
     <>
+      <span className="muted">{show(was)}</span> → <strong>{show(now)}</strong>
+    </>
+  )
+}
+
+function PreviewSummary({ preview, originalNumber }: { preview: TripPreview; originalNumber?: number }) {
+  const old = preview.existing
+  return (
+    <>
+      {originalNumber !== undefined && preview.number !== originalNumber && (
+        <p className="warning" role="status">
+          {t.numberChanged(originalNumber, preview.number)}
+        </p>
+      )}
       {preview.replaces_existing && (
         <p className="warning" role="status">
           {t.replaces(preview.number)}
         </p>
       )}
+      {old && <p className="muted small">{t.wasNow}:</p>}
       <dl className="facts">
         <dt>{t.purchases}</dt>
         <dd className="num">
@@ -344,15 +370,15 @@ function PreviewSummary({ preview }: { preview: TripPreview }) {
           {t.saleLines}: {preview.sale_lines}, {t.clientsCount}: {preview.clients}
         </dd>
         <dt>{t.revenue}</dt>
-        <dd className="num">{formatUzs(preview.revenue)}</dd>
+        <dd className="num">{old ? <Change was={old.revenue} now={preview.revenue} money /> : formatUzs(preview.revenue)}</dd>
         <dt>{t.cost}</dt>
-        <dd className="num">{formatUzs(preview.cost)}</dd>
+        <dd className="num">{old ? <Change was={old.cost} now={preview.cost} money /> : formatUzs(preview.cost)}</dd>
         <dt>{t.profit}</dt>
         <dd className={`num ${preview.profit.startsWith('-') ? 'balance-debt' : 'balance-credit'}`}>
-          {formatUzs(preview.profit)}
+          {old ? <Change was={old.profit} now={preview.profit} money /> : formatUzs(preview.profit)}
         </dd>
         <dt>{t.marginOnCost}</dt>
-        <dd className="num">{formatPercent(preview.margin_pct)}</dd>
+        <dd className="num">{old ? <Change was={old.margin_pct} now={preview.margin_pct} /> : formatPercent(preview.margin_pct)}</dd>
       </dl>
       {preview.new_client_names.length > 0 && (
         <p className="muted small">

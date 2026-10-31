@@ -7,6 +7,7 @@ from sheepbot.api.auth import CurrentUser, UploadUser
 from sheepbot.api.deps import Session
 from sheepbot.api.schemas import (
     RowResultOut,
+    TotalsOut,
     TripClientRowOut,
     TripEconomicsRowOut,
     TripInput,
@@ -18,7 +19,8 @@ from sheepbot.api.schemas import (
     TripSavedOut,
     TripSummaryOut,
 )
-from sheepbot.api.trip_form import validated
+from sheepbot.api.trip_form import input_from_parsed, parsed_from_trip, validated
+from sheepbot.domain.calculations import TripTotals
 from sheepbot.reports.data import PurchaseTypeRow, trip_summary_data
 from sheepbot.services import trips
 
@@ -27,6 +29,15 @@ router = APIRouter()
 
 def _opt(value: object | None) -> str | None:
     return None if value is None else str(value)
+
+
+def _totals_out(t: TripTotals) -> TotalsOut:
+    return TotalsOut(
+        revenue=str(t.revenue_uzs),
+        cost=str(t.cost_uzs),
+        profit=str(t.profit_uzs),
+        margin_pct=_opt(t.margin_pct),
+    )
 
 
 @router.get("/trips")
@@ -59,9 +70,15 @@ async def preview_trip(body: TripInput, _: UploadUser, session: Session) -> Trip
     """Validate like an uploaded file and calculate like the bot preview; saves nothing."""
     preview = await trips.build_preview(session, validated(body))
     t, c = preview.totals, preview.computed
+    existing = None
+    if preview.replaces_existing:
+        trip_id = await trips.trip_id_by_number(session, preview.number)
+        old = await trips.get_trip(session, trip_id) if trip_id is not None else None
+        existing = _totals_out(trips.trip_totals_from_model(old)) if old is not None else None
     return TripPreviewOut(
         number=preview.number,
         replaces_existing=preview.replaces_existing,
+        existing=existing,
         new_client_names=preview.new_client_names,
         purchased_heads=t.purchases.heads,
         purchased_net_kg=str(t.purchases.net_kg),
@@ -89,15 +106,38 @@ async def preview_trip(body: TripInput, _: UploadUser, session: Session) -> Trip
 
 @router.put("/trips/{number}")
 async def save_trip(
-    number: int, body: TripInput, user: UploadUser, session: Session
+    number: int,
+    body: TripInput,
+    user: UploadUser,
+    session: Session,
+    upload_id: Annotated[int | None, Query()] = None,
 ) -> TripSavedOut:
-    """Create the trip, or replace the trip with this number (as a re-uploaded file does)."""
+    """Create the trip, or replace the trip with this number (as a re-uploaded file does).
+
+    `upload_id` comes from `POST /uploads/parse` when the form was filled from a file; the trip
+    is then linked to that upload and the upload is marked saved.
+    """
     parsed = validated(body)
     if parsed.number != number:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, texts.TRIP_NUMBER_MISMATCH)
-    await trips.save_trip(session, parsed, None, user)
+    upload = None
+    if upload_id is not None:
+        upload = await trips.get_pending_upload(session, upload_id, user)
+        if upload is None:
+            raise HTTPException(status.HTTP_409_CONFLICT, texts.UPLOAD_EXPIRED)
+    await trips.save_trip(session, parsed, upload, user)
     await session.commit()
     return TripSavedOut(number=number)
+
+
+@router.get("/trips/{number}/input")
+async def trip_input(number: int, _: UploadUser, session: Session) -> TripInput:
+    """The stored trip in the form's shape, for editing."""
+    trip_id = await trips.trip_id_by_number(session, number)
+    trip = await trips.get_trip(session, trip_id) if trip_id is not None else None
+    if trip is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, texts.TRIP_NOT_FOUND)
+    return input_from_parsed(parsed_from_trip(trip))
 
 
 def _purchase_out(row: PurchaseTypeRow) -> TripPurchaseRowOut:

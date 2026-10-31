@@ -87,7 +87,7 @@ Each phase has a brief under `docs/phases/`. Phase numbers continue the original
 | 11 | [Clients and payments](phases/phase-11-mini-app-clients-payments.md) | 10 | Done |
 | 12 | [Reports and users](phases/phase-12-mini-app-reports-users.md) | 11 | Done |
 | 13 | [Trip entry form](phases/phase-13-trip-workspace.md) | 12 | Done |
-| 14 | [Trip editing and Excel in the Mini App](phases/phase-14-trip-publishing-excel.md) | 13 | Not started |
+| 14 | [Trip editing and Excel in the Mini App](phases/phase-14-trip-publishing-excel.md) | 13 | Done |
 | 15 | [Server deployment](phases/phase-15-mini-app-rollout.md) | 14 (or 12 for an early pilot) | Deferred |
 
 ```mermaid
@@ -166,4 +166,4 @@ Multi-company tenancy, customer portal, app-store app, offline writes, live co-e
 
 ## 10. Next Action
 
-Start [Phase 14](phases/phase-14-trip-publishing-excel.md).
+Phases 08-14 are done. [Phase 15](phases/phase-15-mini-app-rollout.md) (server deployment) is deferred until the owner decides to deploy.

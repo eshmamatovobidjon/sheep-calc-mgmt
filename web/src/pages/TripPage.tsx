@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router'
 import { api } from '../api'
 import { BackLink, ErrorState, Loading, Notice } from '../components'
 import { formatAmount, formatDate, formatPercent, formatRate, formatUzs } from '../format'
-import { useMe } from '../hooks'
+import { useCanUpload, useMe } from '../hooks'
 import { t } from '../texts'
 
 function Kg({ value }: { value: string }) {
@@ -18,6 +18,7 @@ export function TripPage() {
   const number = Number(useParams().number)
   const valid = Number.isInteger(number) && number > 0
   const canView = useMe().data?.permissions.includes('view') ?? false
+  const canUpload = useCanUpload()
   const trip = useQuery({
     queryKey: ['trip', number],
     queryFn: () => api.trip(number),
@@ -74,11 +75,18 @@ export function TripPage() {
           <dt>{t.marginOnCost}</dt>
           <dd className="num">{formatPercent(d.margin_pct)}</dd>
         </dl>
-        {canView && (
+        {(canView || canUpload) && (
           <div className="actions">
-            <Link className="button secondary" to={`/reports?kind=trip&number=${d.number}`}>
-              {t.tripReport}
-            </Link>
+            {canUpload && (
+              <Link className="button secondary" to={`/trips/${d.number}/edit`}>
+                {t.edit}
+              </Link>
+            )}
+            {canView && (
+              <Link className="button secondary" to={`/reports?kind=trip&number=${d.number}`}>
+                {t.tripReport}
+              </Link>
+            )}
           </div>
         )}
       </article>
