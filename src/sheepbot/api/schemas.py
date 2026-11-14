@@ -304,13 +304,12 @@ class TripHeaderIn(InputModel):
 
 
 class PurchaseIn(InputModel):
-    date: Cell
+    date: Cell  # empty = previous row's date
     animal_type: Cell  # label, e.g. "Совлик"
-    heads: Cell
+    heads: Cell  # negative for a correction
     gross_kg: Cell
     discount_kg: Cell  # kg for the whole batch
     price_kzt: Cell  # KZT per kg
-    note: Note
 
 
 class ExpenseIn(InputModel):
@@ -325,10 +324,22 @@ class SaleIn(InputModel):
     day: Cell
     date: Cell
     client: Cell
-    product: Cell  # product code, e.g. "SOV (-1KG)"
+    product: Cell  # product code, e.g. "SOV (-1KG)"; by-products too
     heads: Cell
     gross_kg: Cell
     price_thousand_uzs: Cell  # thousand UZS per kg, as in the template
+    discount_per_head: Cell  # kg per head; empty = the product's discount
+    discount_total_kg: Cell  # kg for the whole row; wins over discount_per_head
+    paid_thousand_uzs: Cell  # paid at the sale, thousand UZS
+    payment_method: Cell  # label; empty = cash
+    note: Note
+
+
+class TripPaymentIn(InputModel):
+    date: Cell
+    client: Cell
+    amount_uzs: Cell  # whole UZS
+    payment_method: Cell  # label; empty = cash
     note: Note
 
 
@@ -337,11 +348,13 @@ class TripInput(InputModel):
     purchases: list[PurchaseIn] = Field(default_factory=list, max_length=MAX_TRIP_ROWS)
     expenses: list[ExpenseIn] = Field(default_factory=list, max_length=MAX_TRIP_ROWS)
     sales: list[SaleIn] = Field(default_factory=list, max_length=MAX_TRIP_ROWS)
+    payments: list[TripPaymentIn] = Field(default_factory=list, max_length=MAX_TRIP_ROWS)
 
 
 class RowResultOut(BaseModel):
     net_kg: str | None = None
     amount_uzs: str
+    paid_uzs: str | None = None  # sale rows: paid at the sale
 
 
 class TotalsOut(BaseModel):
@@ -356,6 +369,7 @@ class TripPreviewOut(BaseModel):
     replaces_existing: bool
     existing: TotalsOut | None = None  # current totals of the trip that would be replaced
     new_client_names: list[str]
+    warnings: list[str]  # where the file's own totals differ from the bot's result
     purchased_heads: int
     purchased_net_kg: str
     purchases_uzs: str
@@ -364,6 +378,8 @@ class TripPreviewOut(BaseModel):
     sold_net_kg: str
     sale_lines: int
     clients: int
+    payments_count: int
+    payments_uzs: str
     revenue: str
     cost: str
     profit: str
@@ -380,4 +396,5 @@ class TripSavedOut(BaseModel):
 class UploadParsedOut(BaseModel):
     upload_id: int
     file_name: str
+    warnings: list[str]
     input: TripInput

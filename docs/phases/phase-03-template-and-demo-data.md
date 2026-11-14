@@ -1,5 +1,7 @@
 # Phase 03 — Template and Demo Data
 
+> **Superseded in part by workbook v2** ([plan](../workbook-v2-plan.md)): the template, parser and trip form described below were replaced in phases 16-21. The current contract is [architecture section 8](../architecture.md); this brief is kept as history.
+
 | | |
 |---|---|
 | **Depends on** | 01 |

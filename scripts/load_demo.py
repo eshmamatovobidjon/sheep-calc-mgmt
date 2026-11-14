@@ -1,16 +1,15 @@
-"""Load the demo trips and fictional payments into an empty database.
+"""Load the demo trips (with their payments) into an empty database.
 
 Usage: python scripts/load_demo.py [--reset] [--yes]
 
-Trips go through the same parser and save service as the bot. Refuses to run when trips
-already exist unless --reset is given; --reset empties all business tables (users and
-products stay) after confirmation.
+Trips go through the same parser and save service as the bot; payments come from the files.
+Refuses to run when trips already exist unless --reset is given; --reset empties all business
+tables (users and products stay) after confirmation.
 """
 
 import argparse
 import asyncio
 import sys
-from datetime import date, timedelta
 from pathlib import Path
 
 from sqlalchemy import func, select, text
@@ -20,20 +19,12 @@ from sheepbot.config import get_settings
 from sheepbot.db.models import BotUser, Client, Payment, Trip
 from sheepbot.db.seed import seed
 from sheepbot.db.session import get_engine, get_sessionmaker, init_db
-from sheepbot.domain.enums import PaymentMethod
 from sheepbot.excel.parser import parse_trip_workbook
-from sheepbot.services import balances, payments, trips, users
+from sheepbot.services import balances, trips, users
 
 DEMO_DIR = Path(__file__).resolve().parent.parent / "assets" / "demo"
 DEMO_FILES = ("demo_trip_101.xlsx", "demo_trip_102.xlsx")
 BUSINESS_TABLES = "payment, sale, purchase, expense, trip, upload, client"
-METHODS = (PaymentMethod.CASH, PaymentMethod.CARD, PaymentMethod.BANK)
-OVERPAYMENT_UZS = 500_000
-ROUND_UZS = 100_000
-
-
-def _round_down(amount: int) -> int:
-    return amount // ROUND_UZS * ROUND_UZS
 
 
 def _confirm_reset(assume_yes: bool) -> bool:
@@ -54,43 +45,12 @@ async def _load_trips(session: AsyncSession, admin: BotUser) -> None:
         await trips.save_trip(session, result.trip, upload, admin)
 
 
-def _payment_plan(index: int, debt: int, first: date, second: date) -> list[tuple[int, date]]:
-    """Cycle through: paid in full (first client overpays), half, nothing, 30%, two halves."""
-    pattern = index % 5
-    if pattern == 0:
-        return [(debt + (OVERPAYMENT_UZS if index == 0 else 0), first)]
-    if pattern == 1:
-        return [(_round_down(debt // 2), first)]
-    if pattern == 3:
-        return [(_round_down(debt * 3 // 10), first)]
-    if pattern == 4:
-        half = _round_down(debt // 2)
-        return [(half, first), (debt - half, second)]
-    return []
-
-
-async def _load_payments(session: AsyncSession, admin: BotUser) -> None:
-    today = date.today()
-    count = 0
-    for index, b in enumerate(await balances.all_balances(session)):
-        if b.balance <= 0 or b.last_sale_date is None:
-            continue
-        first = min(b.last_sale_date + timedelta(days=7 + index % 5), today)
-        second = min(first + timedelta(days=10), today)
-        for amount, paid_on in _payment_plan(index, b.balance, first, second):
-            if amount <= 0:
-                continue
-            method = METHODS[count % len(METHODS)]
-            await payments.create_payment(
-                session, b.client_id, amount, method, paid_on, "Демо", admin.id
-            )
-            count += 1
-
-
 async def _summary(session: AsyncSession) -> str:
     all_balances = await balances.all_balances(session)
     trip_count = await session.scalar(select(func.count()).select_from(Trip))
-    client_count = await session.scalar(select(func.count()).select_from(Client))
+    client_count = await session.scalar(
+        select(func.count()).select_from(Client).where(Client.is_system.is_(False))
+    )
     payment_count = await session.scalar(select(func.count()).select_from(Payment))
     debt = sum(b.balance for b in all_balances if b.balance > 0)
     credit = -sum(b.balance for b in all_balances if b.balance < 0)
@@ -119,7 +79,6 @@ async def main(reset: bool, assume_yes: bool) -> int:
             admin = await users.get_by_telegram_id(session, settings.admin_telegram_id)
             assert admin is not None
             await _load_trips(session, admin)
-            await _load_payments(session, admin)
             await session.commit()
             print(await _summary(session))
     finally:

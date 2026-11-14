@@ -1,4 +1,4 @@
-"""Generate assets/templates/trip_template_v1.xlsx from template_spec."""
+"""Generate assets/templates/trip_template_v2.xlsx (blank) from template_spec."""
 
 from pathlib import Path
 

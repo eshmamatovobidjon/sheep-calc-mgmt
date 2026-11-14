@@ -13,6 +13,7 @@ from sqlalchemy import (
     Integer,
     Numeric,
     String,
+    false,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -54,6 +55,8 @@ class Client(IdMixin, TimestampMixin, Base):
     name: Mapped[str] = mapped_column(String(255))
     name_key: Mapped[str] = mapped_column(String(255), unique=True)
     phone: Mapped[str | None] = mapped_column(String(32))
+    # System clients (cash sales) are hidden from client lists and debtor reports.
+    is_system: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey(USER_FK))
 
     sales: Mapped[list[Sale]] = relationship(back_populates="client")
@@ -116,6 +119,9 @@ class Trip(IdMixin, TimestampMixin, Base):
         passive_deletes=True,
         order_by="Sale.row_no",
     )
+    payments: Mapped[list[Payment]] = relationship(
+        back_populates="trip", cascade="all, delete-orphan", passive_deletes=True
+    )
 
 
 class Purchase(IdMixin, TimestampMixin, Base):
@@ -132,7 +138,6 @@ class Purchase(IdMixin, TimestampMixin, Base):
     price_kzt: Mapped[Decimal] = mapped_column(MONEY)
     amount_kzt: Mapped[Decimal] = mapped_column(MONEY)
     amount_uzs: Mapped[int] = mapped_column(BigInteger)
-    note: Mapped[str | None] = mapped_column(String(1000))
 
     trip: Mapped[Trip] = relationship(back_populates="purchases")
 
@@ -164,7 +169,7 @@ class Sale(IdMixin, TimestampMixin, Base):
     product_id: Mapped[int] = mapped_column(ForeignKey("product.id"))
     heads: Mapped[int | None] = mapped_column(Integer)
     gross_kg: Mapped[Decimal] = mapped_column(KG)
-    discount_per_head: Mapped[Decimal] = mapped_column(DISCOUNT)
+    discount_kg: Mapped[Decimal] = mapped_column(KG)
     net_kg: Mapped[Decimal] = mapped_column(KG)
     price_uzs_per_kg: Mapped[int] = mapped_column(BigInteger)
     amount_uzs: Mapped[int] = mapped_column(BigInteger)
@@ -180,6 +185,8 @@ class Payment(IdMixin, TimestampMixin, Base):
     __table_args__ = (CheckConstraint("amount_uzs > 0", name="amount_positive"),)
 
     client_id: Mapped[int] = mapped_column(ForeignKey("client.id"), index=True)
+    # Set for payments that came with a trip file; they are replaced together with the trip.
+    trip_id: Mapped[int | None] = mapped_column(ForeignKey(TRIP_FK, ondelete="CASCADE"), index=True)
     date: Mapped[dt.date] = mapped_column(Date)
     amount_uzs: Mapped[int] = mapped_column(BigInteger)
     method: Mapped[PaymentMethod] = mapped_column(str_enum(PaymentMethod))
@@ -190,4 +197,5 @@ class Payment(IdMixin, TimestampMixin, Base):
     deleted_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
 
     client: Mapped[Client] = relationship(back_populates="payments")
+    trip: Mapped[Trip | None] = relationship(back_populates="payments")
     entered_by: Mapped[BotUser] = relationship(foreign_keys=[entered_by_id])

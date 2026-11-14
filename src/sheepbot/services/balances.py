@@ -75,6 +75,7 @@ def _balances_stmt(
         )
         .outerjoin(sales, sales.c.client_id == Client.id)
         .outerjoin(payments, payments.c.client_id == Client.id)
+        .where(Client.is_system.is_(False))
         .order_by(Client.name_key, Client.id)
     )
     if client_ids is not None:

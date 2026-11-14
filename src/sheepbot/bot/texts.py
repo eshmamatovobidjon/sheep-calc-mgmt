@@ -68,6 +68,8 @@ PREVIEW_PURCHASE = (
     "Закуп: {heads} гол., {gross} кг брутто → {net} кг нетто\n    {kzt} KZT = {uzs} сум"
 )
 PREVIEW_EXPENSES = "Расходы: {uzs} сум"
+PREVIEW_PAYMENTS = "Оплаты из файла: {count} шт., {uzs} сум"
+PREVIEW_WARNINGS = "⚠️ <b>Итоги в файле отличаются от расчёта бота:</b>"
 PREVIEW_SALES = (
     "Продажи: {heads} гол., {net} кг нетто, {uzs} сум\n"
     "    {lines} {lines_word}, {clients} {clients_word}"

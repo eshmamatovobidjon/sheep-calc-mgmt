@@ -63,7 +63,6 @@ export type PurchaseValues = {
   gross_kg: string
   discount_kg: string
   price_kzt: string
-  note: string
 }
 export type ExpenseValues = {
   item: string
@@ -80,6 +79,17 @@ export type SaleValues = {
   heads: string
   gross_kg: string
   price_thousand_uzs: string
+  discount_per_head: string
+  discount_total_kg: string
+  paid_thousand_uzs: string
+  payment_method: string
+  note: string
+}
+export type PaymentValues = {
+  date: string
+  client: string
+  amount_uzs: string
+  payment_method: string
   note: string
 }
 export type TripFormValues = {
@@ -87,9 +97,10 @@ export type TripFormValues = {
   purchases: PurchaseValues[]
   expenses: ExpenseValues[]
   sales: SaleValues[]
+  payments: PaymentValues[]
 }
 
-export type RowResult = { net_kg: string | null; amount_uzs: string }
+export type RowResult = { net_kg: string | null; amount_uzs: string; paid_uzs: string | null }
 
 export type Totals = { revenue: string; cost: string; profit: string; margin_pct: string | null }
 
@@ -98,6 +109,7 @@ export type TripPreview = {
   replaces_existing: boolean
   existing: Totals | null
   new_client_names: string[]
+  warnings: string[]
   purchased_heads: number
   purchased_net_kg: string
   purchases_uzs: string
@@ -106,6 +118,8 @@ export type TripPreview = {
   sold_net_kg: string
   sale_lines: number
   clients: number
+  payments_count: number
+  payments_uzs: string
   revenue: string
   cost: string
   profit: string
@@ -127,6 +141,7 @@ function tripBody(form: TripFormValues) {
     purchases: form.purchases.map(emptyToNull),
     expenses: form.expenses.map(emptyToNull),
     sales: form.sales.map(emptyToNull),
+    payments: form.payments.map(emptyToNull),
   }
 }
 
@@ -136,6 +151,7 @@ type TripInputBody = {
   purchases: Nullable<PurchaseValues>[]
   expenses: Nullable<ExpenseValues>[]
   sales: Nullable<SaleValues>[]
+  payments: Nullable<PaymentValues>[]
 }
 
 function nullToEmpty<T extends Record<string, string>>(values: Nullable<T>): T {
@@ -148,10 +164,16 @@ function formValues(body: TripInputBody): TripFormValues {
     purchases: body.purchases.map(nullToEmpty),
     expenses: body.expenses.map(nullToEmpty),
     sales: body.sales.map(nullToEmpty),
+    payments: body.payments.map(nullToEmpty),
   }
 }
 
-export type ParsedUpload = { upload_id: number; file_name: string; values: TripFormValues }
+export type ParsedUpload = {
+  upload_id: number
+  file_name: string
+  warnings: string[]
+  values: TripFormValues
+}
 
 export type LedgerLine = {
   date: string
@@ -404,11 +426,22 @@ export const api = {
     ),
   tripInput: async (number: number) => formValues(await request<TripInputBody>(`/trips/${number}/input`)),
   parseUpload: async (file: File): Promise<ParsedUpload> => {
-    const result = await request<{ upload_id: number; file_name: string; input: TripInputBody }>(
-      `/uploads/parse?${new URLSearchParams({ name: file.name })}`,
-      { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file },
-    )
-    return { upload_id: result.upload_id, file_name: result.file_name, values: formValues(result.input) }
+    const result = await request<{
+      upload_id: number
+      file_name: string
+      warnings: string[]
+      input: TripInputBody
+    }>(`/uploads/parse?${new URLSearchParams({ name: file.name })}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: file,
+    })
+    return {
+      upload_id: result.upload_id,
+      file_name: result.file_name,
+      warnings: result.warnings,
+      values: formValues(result.input),
+    }
   },
   debtors: () => request<Debtors>('/debtors'),
   downloadReport: (report: ReportRequest) => download(reportPath(report, false)),

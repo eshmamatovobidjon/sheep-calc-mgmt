@@ -7,7 +7,7 @@ import { formatAmount, formatDate, formatPercent, formatUzs } from '../format'
 import { useSingleFlight } from '../hooks'
 import { setClosingConfirmation } from '../telegram'
 import { t } from '../texts'
-import { ExpenseEditor, Input, PurchaseEditor, RowSummary, SaleEditor } from './editors'
+import { ExpenseEditor, Input, PaymentEditor, PurchaseEditor, RowSummary, SaleEditor } from './editors'
 import { errorCounts, locate, newRow, type Section } from './values'
 
 type Tab = 'trip' | Section | 'review'
@@ -17,6 +17,7 @@ const TABS: { value: Tab; label: string }[] = [
   { value: 'purchases', label: t.tabPurchases },
   { value: 'expenses', label: t.tabExpenses },
   { value: 'sales', label: t.tabSales },
+  { value: 'payments', label: t.tabPayments },
   { value: 'review', label: t.tabReview },
 ]
 
@@ -108,8 +109,13 @@ export function TripForm({
     }))
   const addRow = (section: Section) => {
     update((f) => {
-      const row = section === 'purchases' ? newRow(f, 'purchases') : section === 'expenses' ? newRow(f, 'expenses') : newRow(f, 'sales')
-      return { ...f, [section]: [...f[section], row] }
+      const rows = {
+        purchases: () => newRow(f, 'purchases'),
+        expenses: () => newRow(f, 'expenses'),
+        sales: () => newRow(f, 'sales'),
+        payments: () => newRow(f, 'payments'),
+      }
+      return { ...f, [section]: [...f[section], rows[section]()] }
     })
     setOpen(form[section].length)
   }
@@ -155,7 +161,8 @@ export function TripForm({
     </>
   )
 
-  const result = (section: Section, index: number) => (fresh ? checked.preview[section][index] : undefined)
+  const result = (section: Exclude<Section, 'payments'>, index: number) =>
+    fresh ? checked.preview[section][index] : undefined
   const products = new Map(catalog.data.products.map((p) => [p.code, p.name]))
 
   return (
@@ -200,7 +207,7 @@ export function TripForm({
           (i) => {
             const r = form.purchases[i]
             const res = result('purchases', i)
-            return `${formatDate(r.date || null)} · ${r.animal_type || '—'} · ${r.heads || '?'} гол. · ${r.gross_kg || '?'} кг${res ? ` → ${formatAmount(res.net_kg ?? '')} кг, ${formatUzs(res.amount_uzs)}` : ''}`
+            return `${r.date ? formatDate(r.date) : '↑'} · ${r.animal_type || '—'} · ${r.heads || '?'} гол. · ${r.gross_kg || '?'} кг${res ? ` → ${formatAmount(res.net_kg ?? '')} кг, ${formatUzs(res.amount_uzs)}` : ''}`
           },
           (i) => (
             <PurchaseEditor
@@ -236,13 +243,30 @@ export function TripForm({
           (i) => {
             const r = form.sales[i]
             const res = result('sales', i)
-            return `${t.dayN(r.day || '?')} · ${r.client || '—'} · ${products.get(r.product) ?? (r.product || '—')} · ${r.gross_kg || '?'} кг × ${r.price_thousand_uzs || '?'} ${t.thousand}${res ? ` = ${formatUzs(res.amount_uzs)}` : ''}`
+            return `${t.dayN(r.day || '?')} · ${r.client || '—'} · ${products.get(r.product) ?? (r.product || '—')} · ${r.gross_kg || '?'} кг × ${r.price_thousand_uzs || '?'} ${t.thousand}${res ? ` = ${formatUzs(res.amount_uzs)}` : ''}${r.paid_thousand_uzs ? ` · ${t.paidShort} ${r.paid_thousand_uzs} ${t.thousand}` : ''}`
           },
           (i) => (
             <SaleEditor
               row={form.sales[i]}
               set={(key, value) => setCell('sales', i, key, value)}
               error={(key) => err(`sales[${i}].${key}`)}
+              catalog={catalog.data}
+            />
+          ),
+        )}
+
+      {tab === 'payments' &&
+        rows(
+          'payments',
+          (i) => {
+            const r = form.payments[i]
+            return `${formatDate(r.date || null)} · ${r.client || '—'} · ${r.amount_uzs ? formatUzs(r.amount_uzs) : '?'}${r.payment_method ? ` · ${r.payment_method}` : ''}`
+          },
+          (i) => (
+            <PaymentEditor
+              row={form.payments[i]}
+              set={(key, value) => setCell('payments', i, key, value)}
+              error={(key) => err(`payments[${i}].${key}`)}
               catalog={catalog.data}
             />
           ),
@@ -321,6 +345,7 @@ const SECTION_LABELS: Record<string, string> = {
   purchases: t.tabPurchases,
   expenses: t.tabExpenses,
   sales: t.tabSales,
+  payments: t.tabPayments,
 }
 
 function describePath(path: string): string {
@@ -369,6 +394,14 @@ function PreviewSummary({ preview, originalNumber }: { preview: TripPreview; ori
           <br />
           {t.saleLines}: {preview.sale_lines}, {t.clientsCount}: {preview.clients}
         </dd>
+        {preview.payments_count > 0 && (
+          <>
+            <dt>{t.tripPaymentsTitle}</dt>
+            <dd className="num">
+              {preview.payments_count} · {formatUzs(preview.payments_uzs)}
+            </dd>
+          </>
+        )}
         <dt>{t.revenue}</dt>
         <dd className="num">{old ? <Change was={old.revenue} now={preview.revenue} money /> : formatUzs(preview.revenue)}</dd>
         <dt>{t.cost}</dt>
@@ -380,6 +413,16 @@ function PreviewSummary({ preview, originalNumber }: { preview: TripPreview; ori
         <dt>{t.marginOnCost}</dt>
         <dd className="num">{old ? <Change was={old.margin_pct} now={preview.margin_pct} /> : formatPercent(preview.margin_pct)}</dd>
       </dl>
+      {preview.warnings.length > 0 && (
+        <div className="warning" role="status">
+          <p>{t.fileWarnings}:</p>
+          <ul className="error-list">
+            {preview.warnings.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       {preview.new_client_names.length > 0 && (
         <p className="muted small">
           {t.newClients}: {preview.new_client_names.join(', ')}

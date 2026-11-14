@@ -4,9 +4,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from sheepbot.config import get_settings
-from sheepbot.db.models import BotUser, Product
-from sheepbot.domain.catalog import PRODUCT_CATALOG
+from sheepbot.db.models import BotUser, Client, Product
+from sheepbot.domain.catalog import CASH_CLIENT_NAME, PRODUCT_CATALOG
 from sheepbot.domain.enums import UserStatus
+from sheepbot.services.clients import normalize_client_name
 
 logger = logging.getLogger(__name__)
 
@@ -38,9 +39,19 @@ async def _seed_admin(session: AsyncSession) -> None:
     admin.status = UserStatus.ACTIVE
 
 
+async def _seed_cash_client(session: AsyncSession) -> None:
+    name_key = normalize_client_name(CASH_CLIENT_NAME)
+    client = await session.scalar(select(Client).where(Client.name_key == name_key))
+    if client is None:
+        client = Client(name=CASH_CLIENT_NAME, name_key=name_key)
+        session.add(client)
+    client.is_system = True
+
+
 async def seed(session: AsyncSession) -> None:
-    """Idempotent upsert of the product catalog and the admin user. Does not commit."""
+    """Idempotent upsert of the product catalog, cash client and admin user. Does not commit."""
     await _seed_products(session)
+    await _seed_cash_client(session)
     await _seed_admin(session)
     await session.flush()
     logger.info(

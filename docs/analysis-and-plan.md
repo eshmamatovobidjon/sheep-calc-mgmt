@@ -22,7 +22,7 @@ Bot messages, templates and reports are in **Russian**. The sample files in this
 | D2 | Input format | All trips use one **strict template** defined by us. Files that don't match are rejected with clear error messages. |
 | D3 | Sample data | Sample workbooks and reports are used only to understand the flow. |
 | D4 | Product code | `SOV (-1KG)` = animal type **Sovliq** + **1 kg discount per head**. Net kg = scale kg − heads × discount. |
-| D5 | Animal types in scope | Sovliq, Quchqor, Quzi, Echki. **Сон** and **Quzi‑quchqor** are out of scope. |
+| D5 | Animal types in scope | Sovliq, Quchqor, Quzi, Echki. **Сон** and **Quzi‑quchqor** are out of scope. _Superseded by workbook v2: see [workbook-v2-plan.md](workbook-v2-plan.md)._ |
 | D6 | Language | Russian only (bot, templates, reports). |
 | D7 | Reports | Our own improved design (see 7.8). ChiyalMeat is only a similar app used for reference; no integration or migration. |
 | D8 | Re-upload | Uploading a file with an existing trip number replaces that whole trip. |
@@ -30,7 +30,7 @@ Bot messages, templates and reports are in **Russian**. The sample files in this
 | D10 | Client list | Maintained by **accountants** (users with Upload permission). |
 | D11 | View access | **View** sees all clients and trips; no finer access rules. |
 | D12 | Delivery | MVP first (happy path), demo to the business, then improve based on feedback. |
-| D13 | Payments | Belong to the **client**, not to a trip. Accountants enter them **in the bot** (`/pay`); the trip file has no payments sheet. Bulk upload from a file comes after the MVP. |
+| D13 | Payments | Belong to the **client**, not to a trip. Accountants enter them **in the bot** (`/pay`); the trip file has no payments sheet. Bulk upload from a file comes after the MVP. _Superseded by workbook v2: see [workbook-v2-plan.md](workbook-v2-plan.md)._ |
 
 ---
 
@@ -112,10 +112,10 @@ Header (company, client, ID, phone, generation time) → ledger lines (date, ope
 | Totals, notes and stray cells inside data areas; layout shifts between files | Fixed sheet names and header row; one plain table per sheet; no totals or notes inside tables |
 | Formulas, `#DIV/0!`, numbers stored as text | Input holds **raw facts only**; the bot calculates every derived value; numbers and dates must be real numbers and dates |
 | Client name variants (`"Abbos "` vs `"Abbos"`) | Names are trimmed; new names are listed in the upload preview and added to the client list on confirmation |
-| "Paid" column in sales **and** separate bank/cash sheets | No "paid" column in sales; every payment is entered once, in the bot, against the client, with method |
+| "Paid" column in sales **and** separate bank/cash sheets | No "paid" column in sales; every payment is entered once, in the bot, against the client, with method _Superseded by workbook v2: see [workbook-v2-plan.md](workbook-v2-plan.md)._ |
 | Debt transfers recorded as payments | Separate operation type (after MVP) |
 | Tenge and USD in one column; hard-coded rate | Currency column per expense; one rate per currency in the trip header |
-| One sales sheet per day | One sales sheet with a "day" column |
+| One sales sheet per day | One sales sheet with a "day" column. _Superseded by workbook v2: one sheet per sales day, see [workbook-v2-plan.md](workbook-v2-plan.md)._ |
 | Purchase differs from notebook; sold kg/heads differ from purchased | Validation warnings shown before saving |
 | Unused template sheets, stale dates | Versioned template; unknown sheets ignored; dates checked against the trip date |
 | Truck numbers repeat | Trip number is the unique key |

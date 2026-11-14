@@ -6,44 +6,58 @@ from typing import Any
 
 from sheepbot.api import texts
 from sheepbot.api.errors import FieldErrors
-from sheepbot.api.schemas import ExpenseIn, PurchaseIn, SaleIn, TripHeaderIn, TripInput
+from sheepbot.api.schemas import (
+    ExpenseIn,
+    PurchaseIn,
+    SaleIn,
+    TripHeaderIn,
+    TripInput,
+    TripPaymentIn,
+)
 from sheepbot.db.models import Trip
 from sheepbot.domain.calculations import THOUSAND
-from sheepbot.domain.enums import ANIMAL_TYPE_LABELS, CURRENCY_LABELS
+from sheepbot.domain.enums import (
+    ANIMAL_TYPE_LABELS,
+    CURRENCY_LABELS,
+    PAYMENT_METHOD_LABELS,
+    PaymentMethod,
+)
 from sheepbot.excel.parser import (
     ExpenseRow,
     ParsedTrip,
     ParseResult,
+    PaymentRow,
     PurchaseRow,
+    RawRow,
     RawTrip,
     SaleRow,
     validate_trip,
 )
-from sheepbot.excel.template_spec import (
-    FIRST_DATA_ROW,
-    SHEET_EXPENSES,
-    SHEET_PURCHASES,
-    SHEET_SALES,
-)
+from sheepbot.excel.template_spec import SHEET_PURCHASES, SHEET_TRIP
 
+# Form sections double as the sheet label of their rows, so errors map back to a field.
+PURCHASES, EXPENSES, SALES, PAYMENTS = "purchases", "expenses", "sales", "payments"
 SECTION_BY_SHEET = {
-    SHEET_PURCHASES: "purchases",
-    SHEET_EXPENSES: "expenses",
-    SHEET_SALES: "sales",
+    PURCHASES: PURCHASES,
+    SHEET_PURCHASES: PURCHASES,  # "no rows" error
+    EXPENSES: EXPENSES,
+    SALES: SALES,
+    None: SALES,  # "no sales" error
+    PAYMENTS: PAYMENTS,
 }
 
 
-def _rows(rows: list[Any]) -> list[tuple[int, dict[str, Any]]]:
-    # Row numbers are kept spreadsheet-like so they mean the same as in an uploaded file.
-    return [(FIRST_DATA_ROW + i, row.model_dump()) for i, row in enumerate(rows)]
+def _rows(section: str, rows: list[Any]) -> list[RawRow]:
+    return [RawRow(section, i + 1, row.model_dump()) for i, row in enumerate(rows)]
 
 
 def raw_trip(body: TripInput) -> RawTrip:
     return RawTrip(
         trip=body.trip.model_dump(),
-        purchases=_rows(body.purchases),
-        expenses=_rows(body.expenses),
-        sales=_rows(body.sales),
+        purchases=_rows(PURCHASES, body.purchases),
+        expenses=_rows(EXPENSES, body.expenses),
+        sales=_rows(SALES, body.sales),
+        cash=_rows(PAYMENTS, body.payments),
     )
 
 
@@ -51,13 +65,14 @@ def field_errors(result: ParseResult) -> dict[str, str]:
     """ParseErrors -> form paths: trip.rate_kzt, sales[3].gross_kg, or a whole section."""
     fields: dict[str, str] = {}
     for error in result.errors:
-        section = SECTION_BY_SHEET.get(error.sheet or "")
-        if section is None:
+        if error.sheet == SHEET_TRIP:
             path = f"trip.{error.key}" if error.key else "trip"
-        elif error.row is None or error.key is None:
-            path = section
         else:
-            path = f"{section}[{error.row - FIRST_DATA_ROW}].{error.key}"
+            section = SECTION_BY_SHEET.get(error.sheet, "trip")
+            if error.row is None or error.key is None:
+                path = section
+            else:
+                path = f"{section}[{error.row - 1}].{error.key}"
         fields.setdefault(path, error.message)
     return fields
 
@@ -85,6 +100,10 @@ def _date(value: date | None) -> str | None:
     return None if value is None else value.isoformat()
 
 
+def _thousands(uzs: int) -> str | None:
+    return _num(Decimal(uzs) / THOUSAND) if uzs else None
+
+
 def input_from_parsed(parsed: ParsedTrip) -> TripInput:
     """Normalized values (labels, product codes) in the form's units; row order kept."""
     return TripInput(
@@ -102,9 +121,8 @@ def input_from_parsed(parsed: ParsedTrip) -> TripInput:
                 animal_type=ANIMAL_TYPE_LABELS[p.animal_type],
                 heads=str(p.heads),
                 gross_kg=_num(p.gross_kg),
-                discount_kg=_num(p.discount_kg),
+                discount_kg=_num(p.discount_kg) if p.discount_kg else None,
                 price_kzt=_num(p.price_kzt),
-                note=p.note,
             )
             for p in parsed.purchases
         ],
@@ -127,18 +145,33 @@ def input_from_parsed(parsed: ParsedTrip) -> TripInput:
                 heads=None if s.heads is None else str(s.heads),
                 gross_kg=_num(s.gross_kg),
                 price_thousand_uzs=_num(s.price_thousand_uzs),
+                discount_per_head=None,
+                discount_total_kg=_num(s.discount_kg),
+                paid_thousand_uzs=_thousands(s.paid_uzs),
+                payment_method=PAYMENT_METHOD_LABELS[s.payment_method],
                 note=s.note,
             )
             for s in parsed.sales
+        ],
+        payments=[
+            TripPaymentIn(
+                date=_date(p.date),
+                client=p.client,
+                amount_uzs=str(p.amount_uzs),
+                payment_method=PAYMENT_METHOD_LABELS[p.method],
+                note=p.note,
+            )
+            for p in parsed.payments
         ],
     )
 
 
 def parsed_from_trip(trip: Trip) -> ParsedTrip:
-    """A stored trip (children loaded, ordered by row_no) as the parser would have produced it.
+    """A stored trip (children and payments loaded, ordered by row_no) as the parser would give it.
 
-    The sale price goes back to thousand UZS per kg; the stored price is whole so'm, so this is
-    exact. An expense saved without quantity comes back as quantity 1.
+    The sale price goes back to thousand UZS per kg (exact: it is stored in whole so'm). Payments
+    made at the sale come back as plain trip payments; cash-client payments are left out because
+    saving recreates them. An expense saved without quantity comes back as quantity 1.
     """
     return ParsedTrip(
         number=trip.number,
@@ -149,14 +182,7 @@ def parsed_from_trip(trip: Trip) -> ParsedTrip:
         note=trip.note,
         purchases=[
             PurchaseRow(
-                p.row_no,
-                p.date,
-                p.animal_type,
-                p.heads,
-                p.gross_kg,
-                p.discount_kg,
-                p.price_kzt,
-                p.note,
+                p.row_no, p.date, p.animal_type, p.heads, p.gross_kg, p.discount_kg, p.price_kzt
             )
             for p in trip.purchases
         ],
@@ -166,16 +192,25 @@ def parsed_from_trip(trip: Trip) -> ParsedTrip:
         ],
         sales=[
             SaleRow(
-                s.row_no,
-                s.day,
-                s.date,
-                s.client.name,
-                s.product.code,
-                s.heads,
-                s.gross_kg,
-                Decimal(s.price_uzs_per_kg) / THOUSAND,
-                s.note,
+                row_no=s.row_no,
+                sheet=SALES,
+                day=s.day,
+                date=s.date,
+                client=s.client.name,
+                product_code=s.product.code,
+                heads=s.heads,
+                gross_kg=s.gross_kg,
+                price_thousand_uzs=Decimal(s.price_uzs_per_kg) / THOUSAND,
+                discount_kg=s.discount_kg,
+                paid_uzs=0,
+                payment_method=PaymentMethod.CASH,
+                note=s.note,
             )
             for s in trip.sales
+        ],
+        payments=[
+            PaymentRow(i, PAYMENTS, p.date, p.client.name, p.amount_uzs, p.method, p.note)
+            for i, p in enumerate(sorted(trip.payments, key=lambda p: p.id), start=1)
+            if not p.is_deleted and not p.client.is_system
         ],
     )

@@ -43,7 +43,7 @@ async def search_clients(session: AsyncSession, query: str, limit: int = 10) -> 
     key = normalize_client_name(query)
     stmt = (
         select(Client)
-        .where(Client.name_key.contains(key, autoescape=True))
+        .where(Client.name_key.contains(key, autoescape=True), Client.is_system.is_(False))
         .order_by(Client.name_key)
         .limit(limit)
     )
@@ -51,12 +51,19 @@ async def search_clients(session: AsyncSession, query: str, limit: int = 10) -> 
 
 
 async def list_clients(session: AsyncSession, offset: int, limit: int) -> list[Client]:
-    stmt = select(Client).order_by(Client.name_key).offset(offset).limit(limit)
+    stmt = (
+        select(Client)
+        .where(Client.is_system.is_(False))
+        .order_by(Client.name_key)
+        .offset(offset)
+        .limit(limit)
+    )
     return list(await session.scalars(stmt))
 
 
 async def count_clients(session: AsyncSession) -> int:
-    return await session.scalar(select(func.count()).select_from(Client)) or 0
+    stmt = select(func.count()).select_from(Client).where(Client.is_system.is_(False))
+    return await session.scalar(stmt) or 0
 
 
 async def create_client(session: AsyncSession, name: str, created_by_id: int | None) -> Client:

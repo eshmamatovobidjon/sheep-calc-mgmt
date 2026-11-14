@@ -80,6 +80,7 @@ async def preview_trip(body: TripInput, _: UploadUser, session: Session) -> Trip
         replaces_existing=preview.replaces_existing,
         existing=existing,
         new_client_names=preview.new_client_names,
+        warnings=preview.warnings,
         purchased_heads=t.purchases.heads,
         purchased_net_kg=str(t.purchases.net_kg),
         purchases_uzs=str(t.purchases.amount_uzs),
@@ -88,6 +89,8 @@ async def preview_trip(body: TripInput, _: UploadUser, session: Session) -> Trip
         sold_net_kg=str(t.sales.net_kg),
         sale_lines=t.sales.lines,
         clients=len(t.sales_by_client),
+        payments_count=len(c.payments),
+        payments_uzs=str(c.payments_uzs),
         revenue=str(t.revenue_uzs),
         cost=str(t.cost_uzs),
         profit=str(t.profit_uzs),
@@ -98,7 +101,11 @@ async def preview_trip(body: TripInput, _: UploadUser, session: Session) -> Trip
         ],
         expenses=[RowResultOut(amount_uzs=str(e.amount_uzs)) for e in c.expenses],
         sales=[
-            RowResultOut(net_kg=str(s.line.net_kg), amount_uzs=str(s.line.amount_uzs))
+            RowResultOut(
+                net_kg=str(s.line.net_kg),
+                amount_uzs=str(s.line.amount_uzs),
+                paid_uzs=str(s.paid_uzs),
+            )
             for s in c.sales
         ],
     )
@@ -134,7 +141,9 @@ async def save_trip(
 async def trip_input(number: int, _: UploadUser, session: Session) -> TripInput:
     """The stored trip in the form's shape, for editing."""
     trip_id = await trips.trip_id_by_number(session, number)
-    trip = await trips.get_trip(session, trip_id) if trip_id is not None else None
+    trip = (
+        await trips.get_trip(session, trip_id, with_payments=True) if trip_id is not None else None
+    )
     if trip is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, texts.TRIP_NOT_FOUND)
     return input_from_parsed(parsed_from_trip(trip))

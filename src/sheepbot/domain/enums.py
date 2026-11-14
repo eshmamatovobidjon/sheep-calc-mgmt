@@ -7,7 +7,9 @@ class AnimalType(StrEnum):
     SOVLIQ = "sovliq"
     QUCHQOR = "quchqor"
     QUZI = "quzi"
+    QUZI_QUCHQOR = "quzi_quchqor"
     ECHKI = "echki"
+    SON = "son"  # a cut, not an animal; kept here so purchases can carry it (see GLOSSARY.md)
 
 
 class ProductCategory(StrEnum):
@@ -50,7 +52,9 @@ ANIMAL_TYPE_LABELS: dict[AnimalType, str] = {
     AnimalType.SOVLIQ: "Совлик",
     AnimalType.QUCHQOR: "Кучкор",
     AnimalType.QUZI: "Кузи",
+    AnimalType.QUZI_QUCHQOR: "Кузи-кучкор",
     AnimalType.ECHKI: "Эчки",
+    AnimalType.SON: "Сон",
 }
 
 PRODUCT_CATEGORY_LABELS: dict[ProductCategory, str] = {

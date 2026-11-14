@@ -69,7 +69,11 @@ async def parse_upload(
         raise FieldErrors(detail, errors=[str(error) for error in result.errors])
 
     trips.set_upload_status(upload, UploadStatus.PENDING, result.trip.number)
+    preview = await trips.build_preview(session, result.trip)
     await session.commit()
     return UploadParsedOut(
-        upload_id=upload.id, file_name=upload.file_name, input=input_from_parsed(result.trip)
+        upload_id=upload.id,
+        file_name=upload.file_name,
+        warnings=preview.warnings,
+        input=input_from_parsed(result.trip),
     )

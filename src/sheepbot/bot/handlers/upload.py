@@ -106,11 +106,20 @@ def format_preview(preview: trips.TripPreview) -> str:
         ),
     ]
     new = preview.new_client_names
+    if preview.computed.payments:
+        lines.append(
+            texts.PREVIEW_PAYMENTS.format(
+                count=len(preview.computed.payments),
+                uzs=fmt_money(preview.computed.payments_uzs),
+            )
+        )
     if new:
         names = ", ".join(escape(n) for n in new[:MAX_NEW_CLIENTS_SHOWN])
         if len(new) > MAX_NEW_CLIENTS_SHOWN:
             names += texts.PREVIEW_MORE.format(n=len(new) - MAX_NEW_CLIENTS_SHOWN)
         lines.append(texts.PREVIEW_NEW_CLIENTS.format(count=len(new), names=names))
+    if preview.warnings:
+        lines += ["", texts.PREVIEW_WARNINGS, *(escape(w) for w in preview.warnings)]
     lines += ["", texts.PREVIEW_CONFIRM]
     return "\n".join(lines)
 

@@ -52,8 +52,12 @@ def currency_rate(currency: Currency, rate_kzt: Decimal, rate_usd: Decimal) -> D
     return Decimal(1)
 
 
-def sale_net_kg(gross_kg: Decimal, heads: int | None, discount_per_head: Decimal) -> Decimal:
-    return round_kg(gross_kg - (heads or 0) * discount_per_head)
+def default_sale_discount_kg(heads: int | None, discount_per_head: Decimal) -> Decimal:
+    return round_kg((heads or 0) * discount_per_head)
+
+
+def sale_net_kg(gross_kg: Decimal, discount_kg: Decimal) -> Decimal:
+    return round_kg(gross_kg - discount_kg)
 
 
 def sale_price_uzs_per_kg(price_thousand_uzs: Decimal) -> int:

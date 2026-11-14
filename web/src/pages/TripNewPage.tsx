@@ -18,6 +18,16 @@ export function TripNewPage() {
   const loader = (
     <div className="excel-loader">
       <p className="muted small">{source ? t.loadedFrom(source.file_name) : t.fromExcelHint}</p>
+      {source && source.warnings.length > 0 && (
+        <div className="warning" role="status">
+          <p>{t.fileWarnings}:</p>
+          <ul className="error-list">
+            {source.warnings.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       <label className={`button secondary${parse.isPending ? ' disabled' : ''}`}>
         {parse.isPending ? t.reading : source ? t.otherFile : t.fromExcel}
         <input

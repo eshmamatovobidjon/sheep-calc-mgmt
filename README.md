@@ -1,12 +1,12 @@
 # sheep-calc-mgmt
 
-Telegram bot for a sheep-meat trading business: trip uploads from an Excel template, client payments and reports (PDF/XLSX). See [AGENTS.md](AGENTS.md) and [docs/](docs/).
+Telegram bot for a sheep-meat trading business: trip uploads from an Excel workbook, client payments and reports (PDF/XLSX). See [AGENTS.md](AGENTS.md) and [docs/](docs/).
 
 ## Next delivery track: Telegram Mini App
 
 The [Mini App and PostgreSQL roadmap](docs/mini-app-plan.md) defines phases 08-15: PostgreSQL, an authenticated API, client/payment screens, reports and user admin, trip entry and editing in the app, and server deployment. It is sized for a small team. The [target architecture](docs/mini-app-architecture.md) records the implementation contracts.
 
-Phases 08-14 are done (PostgreSQL, API with Telegram login, Mini App with clients, payments, trips, reports, user admin, trip entry and editing, Excel loading in the app). Server deployment ([Phase 15](docs/phases/phase-15-mini-app-rollout.md)) is deferred.
+Phases 08-14 are done (PostgreSQL, API with Telegram login, Mini App with clients, payments, trips, reports, user admin, trip entry and editing, Excel loading in the app). Phases 16-21 replaced the trip file with an accountant-style workbook ([plan](docs/workbook-v2-plan.md)). Server deployment ([Phase 15](docs/phases/phase-15-mini-app-rollout.md)) is deferred.
 
 ## Run locally
 
@@ -59,7 +59,7 @@ To open it inside Telegram, Telegram needs an HTTPS URL: expose port 8000 with a
 ## Demo data
 
 ```bash
-python scripts/load_demo.py             # trips 101/102 + fictional payments; refuses if trips exist
+python scripts/load_demo.py             # trips 101/102 with their payments; refuses if trips exist
 python scripts/load_demo.py --reset     # empty trips/clients/uploads/payments first (asks to confirm)
 ```
 
@@ -73,14 +73,14 @@ alembic check                                       # models and migrations agre
 
 ## Template and demo files
 
-The trip template is defined in `src/sheepbot/excel/template_spec.py`. The bot builds it on the fly for `/template`; the files in `assets/` are generated copies.
+The trip workbook (one file per trip: purchase blocks, expenses, one sheet per sales day, by-products, bank and cash receipts) is defined in `src/sheepbot/excel/template_spec.py`; see [architecture section 8](docs/architecture.md). The bot builds it on the fly for `/template`; the files in `assets/` are generated copies.
 
 ```bash
-python scripts/build_template.py      # -> assets/templates/trip_template_v1.xlsx
+python scripts/build_template.py      # -> assets/templates/trip_template_v2.xlsx
 python scripts/build_demo_files.py    # -> assets/demo/demo_trip_101.xlsx, demo_trip_102.xlsx
 ```
 
-Demo data is fictional and deterministic (fixed seed). Regenerate both after changing the spec.
+Demo data is fictional and deterministic (fixed seed). Regenerate after changing the spec. The accountant's real workbooks stay outside the repo.
 
 ## License
 

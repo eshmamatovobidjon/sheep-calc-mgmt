@@ -2,7 +2,7 @@
 
 Revision ID: 0001
 Revises:
-Create Date: 2026-10-31 15:50:19.281928
+Create Date: 2026-11-13 21:57:42.706592
 """
 
 from collections.abc import Sequence
@@ -54,7 +54,9 @@ def upgrade() -> None:
                 "sovliq",
                 "quchqor",
                 "quzi",
+                "quzi_quchqor",
                 "echki",
+                "son",
                 name="animaltype",
                 native_enum=False,
                 length=32,
@@ -73,6 +75,7 @@ def upgrade() -> None:
         sa.Column("name", sa.String(length=255), nullable=False),
         sa.Column("name_key", sa.String(length=255), nullable=False),
         sa.Column("phone", sa.String(length=32), nullable=True),
+        sa.Column("is_system", sa.Boolean(), server_default=sa.text("false"), nullable=False),
         sa.Column("created_by_id", sa.Integer(), nullable=True),
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
@@ -112,37 +115,6 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id", name=op.f("pk_upload")),
     )
     op.create_table(
-        "payment",
-        sa.Column("client_id", sa.Integer(), nullable=False),
-        sa.Column("date", sa.Date(), nullable=False),
-        sa.Column("amount_uzs", sa.BigInteger(), nullable=False),
-        sa.Column(
-            "method",
-            sa.Enum("bank", "card", "cash", name="paymentmethod", native_enum=False, length=32),
-            nullable=False,
-        ),
-        sa.Column("note", sa.String(length=1000), nullable=True),
-        sa.Column("entered_by_id", sa.Integer(), nullable=False),
-        sa.Column("is_deleted", sa.Boolean(), nullable=False),
-        sa.Column("deleted_by_id", sa.Integer(), nullable=True),
-        sa.Column("deleted_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("id", sa.Integer(), nullable=False),
-        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
-        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
-        sa.CheckConstraint("amount_uzs > 0", name=op.f("ck_payment_amount_positive")),
-        sa.ForeignKeyConstraint(
-            ["client_id"], ["client.id"], name=op.f("fk_payment_client_id_client")
-        ),
-        sa.ForeignKeyConstraint(
-            ["deleted_by_id"], ["bot_user.id"], name=op.f("fk_payment_deleted_by_id_bot_user")
-        ),
-        sa.ForeignKeyConstraint(
-            ["entered_by_id"], ["bot_user.id"], name=op.f("fk_payment_entered_by_id_bot_user")
-        ),
-        sa.PrimaryKeyConstraint("id", name=op.f("pk_payment")),
-    )
-    op.create_index(op.f("ix_payment_client_id"), "payment", ["client_id"], unique=False)
-    op.create_table(
         "trip",
         sa.Column("number", sa.Integer(), nullable=False),
         sa.Column("departure_date", sa.Date(), nullable=False),
@@ -150,7 +122,7 @@ def upgrade() -> None:
         sa.Column("rate_kzt", sa.Numeric(precision=14, scale=4), nullable=False),
         sa.Column("rate_usd", sa.Numeric(precision=14, scale=4), nullable=False),
         sa.Column("note", sa.String(length=1000), nullable=True),
-        sa.Column("upload_id", sa.Integer(), nullable=False),
+        sa.Column("upload_id", sa.Integer(), nullable=True),
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
@@ -185,6 +157,42 @@ def upgrade() -> None:
     )
     op.create_index(op.f("ix_expense_trip_id"), "expense", ["trip_id"], unique=False)
     op.create_table(
+        "payment",
+        sa.Column("client_id", sa.Integer(), nullable=False),
+        sa.Column("trip_id", sa.Integer(), nullable=True),
+        sa.Column("date", sa.Date(), nullable=False),
+        sa.Column("amount_uzs", sa.BigInteger(), nullable=False),
+        sa.Column(
+            "method",
+            sa.Enum("bank", "card", "cash", name="paymentmethod", native_enum=False, length=32),
+            nullable=False,
+        ),
+        sa.Column("note", sa.String(length=1000), nullable=True),
+        sa.Column("entered_by_id", sa.Integer(), nullable=False),
+        sa.Column("is_deleted", sa.Boolean(), nullable=False),
+        sa.Column("deleted_by_id", sa.Integer(), nullable=True),
+        sa.Column("deleted_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
+        sa.CheckConstraint("amount_uzs > 0", name=op.f("ck_payment_amount_positive")),
+        sa.ForeignKeyConstraint(
+            ["client_id"], ["client.id"], name=op.f("fk_payment_client_id_client")
+        ),
+        sa.ForeignKeyConstraint(
+            ["deleted_by_id"], ["bot_user.id"], name=op.f("fk_payment_deleted_by_id_bot_user")
+        ),
+        sa.ForeignKeyConstraint(
+            ["entered_by_id"], ["bot_user.id"], name=op.f("fk_payment_entered_by_id_bot_user")
+        ),
+        sa.ForeignKeyConstraint(
+            ["trip_id"], ["trip.id"], name=op.f("fk_payment_trip_id_trip"), ondelete="CASCADE"
+        ),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_payment")),
+    )
+    op.create_index(op.f("ix_payment_client_id"), "payment", ["client_id"], unique=False)
+    op.create_index(op.f("ix_payment_trip_id"), "payment", ["trip_id"], unique=False)
+    op.create_table(
         "purchase",
         sa.Column("trip_id", sa.Integer(), nullable=False),
         sa.Column("row_no", sa.Integer(), nullable=False),
@@ -195,7 +203,9 @@ def upgrade() -> None:
                 "sovliq",
                 "quchqor",
                 "quzi",
+                "quzi_quchqor",
                 "echki",
+                "son",
                 name="animaltype",
                 native_enum=False,
                 length=32,
@@ -209,7 +219,6 @@ def upgrade() -> None:
         sa.Column("price_kzt", sa.Numeric(precision=16, scale=2), nullable=False),
         sa.Column("amount_kzt", sa.Numeric(precision=16, scale=2), nullable=False),
         sa.Column("amount_uzs", sa.BigInteger(), nullable=False),
-        sa.Column("note", sa.String(length=1000), nullable=True),
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
@@ -229,7 +238,7 @@ def upgrade() -> None:
         sa.Column("product_id", sa.Integer(), nullable=False),
         sa.Column("heads", sa.Integer(), nullable=True),
         sa.Column("gross_kg", sa.Numeric(precision=10, scale=1), nullable=False),
-        sa.Column("discount_per_head", sa.Numeric(precision=4, scale=1), nullable=False),
+        sa.Column("discount_kg", sa.Numeric(precision=10, scale=1), nullable=False),
         sa.Column("net_kg", sa.Numeric(precision=10, scale=1), nullable=False),
         sa.Column("price_uzs_per_kg", sa.BigInteger(), nullable=False),
         sa.Column("amount_uzs", sa.BigInteger(), nullable=False),
@@ -260,11 +269,12 @@ def downgrade() -> None:
     op.drop_table("sale")
     op.drop_index(op.f("ix_purchase_trip_id"), table_name="purchase")
     op.drop_table("purchase")
+    op.drop_index(op.f("ix_payment_trip_id"), table_name="payment")
+    op.drop_index(op.f("ix_payment_client_id"), table_name="payment")
+    op.drop_table("payment")
     op.drop_index(op.f("ix_expense_trip_id"), table_name="expense")
     op.drop_table("expense")
     op.drop_table("trip")
-    op.drop_index(op.f("ix_payment_client_id"), table_name="payment")
-    op.drop_table("payment")
     op.drop_table("upload")
     op.drop_table("client")
     op.drop_table("product")

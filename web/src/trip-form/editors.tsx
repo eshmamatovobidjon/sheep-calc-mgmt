@@ -1,6 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
-import { api, type Catalog, type ExpenseValues, type PurchaseValues, type SaleValues } from '../api'
+import {
+  api,
+  type Catalog,
+  type ExpenseValues,
+  type PaymentValues,
+  type PurchaseValues,
+  type SaleValues,
+} from '../api'
 import { Field } from '../components'
 import { t } from '../texts'
 
@@ -77,7 +84,14 @@ export function PurchaseEditor({ row, set, error, catalog }: EditorProps<Purchas
   return (
     <>
       <div className="grid-2">
-        <Input label={t.fDate} type="date" value={row.date} onChange={(v) => set('date', v)} error={error('date')} />
+        <Input
+          label={t.fDate}
+          type="date"
+          value={row.date}
+          onChange={(v) => set('date', v)}
+          error={error('date')}
+          hint={t.purchaseDateHint}
+        />
         <Select
           label={t.fType}
           value={row.animal_type}
@@ -85,7 +99,14 @@ export function PurchaseEditor({ row, set, error, catalog }: EditorProps<Purchas
           options={catalog.animal_types.map((o) => ({ value: o.label, label: o.label }))}
           error={error('animal_type')}
         />
-        <Input label={t.fHeads} numeric value={row.heads} onChange={(v) => set('heads', v)} error={error('heads')} />
+        <Input
+          label={t.fHeads}
+          numeric
+          value={row.heads}
+          onChange={(v) => set('heads', v)}
+          error={error('heads')}
+          hint={t.correctionHint}
+        />
         <Input label={t.fGross} numeric value={row.gross_kg} onChange={(v) => set('gross_kg', v)} error={error('gross_kg')} />
         <Input
           label={t.fDiscountBatch}
@@ -96,7 +117,6 @@ export function PurchaseEditor({ row, set, error, catalog }: EditorProps<Purchas
         />
         <Input label={t.fPriceKzt} numeric value={row.price_kzt} onChange={(v) => set('price_kzt', v)} error={error('price_kzt')} />
       </div>
-      <Input label={t.fNote} value={row.note} onChange={(v) => set('note', v)} error={error('note')} maxLength={1000} />
     </>
   )
 }
@@ -178,7 +198,79 @@ export function SaleEditor({ row, set, error, catalog }: EditorProps<SaleValues>
           error={error('price_thousand_uzs')}
           hint={t.priceThousandHint}
         />
+        {isAnimal && (
+          <>
+            <Input
+              label={t.fDiscountPerHead}
+              numeric
+              value={row.discount_per_head}
+              onChange={(v) => set('discount_per_head', v)}
+              error={error('discount_per_head')}
+              hint={product ? t.discountDefault(product.discount_per_head) : undefined}
+            />
+            <Input
+              label={t.fDiscountTotal}
+              numeric
+              value={row.discount_total_kg}
+              onChange={(v) => set('discount_total_kg', v)}
+              error={error('discount_total_kg')}
+              hint={t.discountTotalHint}
+            />
+          </>
+        )}
+        <Input
+          label={t.fPaidThousand}
+          numeric
+          value={row.paid_thousand_uzs}
+          onChange={(v) => set('paid_thousand_uzs', v)}
+          error={error('paid_thousand_uzs')}
+          hint={t.paidHint}
+        />
+        <MethodSelect value={row.payment_method} onChange={(v) => set('payment_method', v)} error={error('payment_method')} catalog={catalog} />
       </div>
+      <Input label={t.fNote} value={row.note} onChange={(v) => set('note', v)} error={error('note')} maxLength={1000} />
+    </>
+  )
+}
+
+function MethodSelect({
+  value,
+  onChange,
+  error,
+  catalog,
+}: {
+  value: string
+  onChange: (value: string) => void
+  error?: string
+  catalog: Catalog
+}) {
+  return (
+    <Select
+      label={t.fMethod}
+      value={value}
+      onChange={onChange}
+      options={catalog.payment_methods.map((o) => ({ value: o.label, label: o.label }))}
+      error={error}
+    />
+  )
+}
+
+export function PaymentEditor({ row, set, error, catalog }: EditorProps<PaymentValues>) {
+  return (
+    <>
+      <div className="grid-2">
+        <Input label={t.fDate} type="date" value={row.date} onChange={(v) => set('date', v)} error={error('date')} />
+        <Input label={t.fAmountUzs} numeric value={row.amount_uzs} onChange={(v) => set('amount_uzs', v)} error={error('amount_uzs')} />
+      </div>
+      <Input
+        label={t.fClient}
+        value={row.client}
+        onChange={(v) => set('client', v)}
+        error={error('client')}
+        list="payment-client-suggestions"
+      />
+      <ClientSuggestions id="payment-client-suggestions" query={row.client} />
+      <MethodSelect value={row.payment_method} onChange={(v) => set('payment_method', v)} error={error('payment_method')} catalog={catalog} />
       <Input label={t.fNote} value={row.note} onChange={(v) => set('note', v)} error={error('note')} maxLength={1000} />
     </>
   )

@@ -1,12 +1,13 @@
 import type {
   ExpenseValues,
+  PaymentValues,
   PurchaseValues,
   SaleValues,
   TripFormValues,
   TripHeaderValues,
 } from '../api'
 
-export type Section = 'purchases' | 'expenses' | 'sales'
+export type Section = 'purchases' | 'expenses' | 'sales' | 'payments'
 
 export const emptyHeader = (): TripHeaderValues => ({
   number: '',
@@ -22,12 +23,14 @@ export const emptyTrip = (): TripFormValues => ({
   purchases: [],
   expenses: [],
   sales: [],
+  payments: [],
 })
 
-/** New row; sales keep day, date and product of the previous row, never quantities or money. */
+/** New row; dates, day, product and method repeat the previous row, never quantities or money. */
 export function newRow(form: TripFormValues, section: 'purchases'): PurchaseValues
 export function newRow(form: TripFormValues, section: 'expenses'): ExpenseValues
 export function newRow(form: TripFormValues, section: 'sales'): SaleValues
+export function newRow(form: TripFormValues, section: 'payments'): PaymentValues
 export function newRow(form: TripFormValues, section: Section) {
   if (section === 'purchases') {
     const last = form.purchases.at(-1)
@@ -38,11 +41,20 @@ export function newRow(form: TripFormValues, section: Section) {
       gross_kg: '',
       discount_kg: '',
       price_kzt: '',
-      note: '',
     }
   }
   if (section === 'expenses') {
     return { item: '', qty: '', unit_price: '', currency: form.expenses.at(-1)?.currency ?? '', note: '' }
+  }
+  if (section === 'payments') {
+    const last = form.payments.at(-1)
+    return {
+      date: last?.date ?? '',
+      client: '',
+      amount_uzs: '',
+      payment_method: last?.payment_method ?? '',
+      note: '',
+    }
   }
   const last = form.sales.at(-1)
   return {
@@ -53,6 +65,10 @@ export function newRow(form: TripFormValues, section: Section) {
     heads: '',
     gross_kg: '',
     price_thousand_uzs: '',
+    discount_per_head: '',
+    discount_total_kg: '',
+    paid_thousand_uzs: '',
+    payment_method: '',
     note: '',
   }
 }
