@@ -13,7 +13,7 @@ A Telegram bot for a sheep-meat trading business:
 
 Current goal: an **MVP for a business demo**, happy path only. Bot UI and reports are in **Russian**.
 
-Next requested delivery track: a Telegram Mini App in this repository plus PostgreSQL, planned in phases 08-15 and sized for a small team (about 10-30 users). Phases 08 (PostgreSQL + Alembic), 09 (API + Telegram auth), 10 (Mini App shell), 11 (clients and payments) and 12 (reports and users) are done; 13-15 are not implemented yet. Keep existing bot workflows working and distinguish current contracts from planned changes.
+Next requested delivery track: a Telegram Mini App in this repository plus PostgreSQL, planned in phases 08-15 and sized for a small team (about 10-30 users). Phases 08-14 are done (PostgreSQL, API, Mini App, trip form and Excel loading); 15 (server deployment) is deferred. Phases 16-21 then replaced the trip file with an accountant-style workbook (see [workbook-v2-plan.md](docs/workbook-v2-plan.md)); phase briefs 03, 04, 13 and 14 and their handoff notes describe the superseded v1 template. Keep existing bot workflows working and distinguish current contracts from planned changes.
 
 ## Documents
 
@@ -21,6 +21,7 @@ Next requested delivery track: a Telegram Mini App in this repository plus Postg
 |---|---|
 | [docs/analysis-and-plan.md](docs/analysis-and-plan.md) | Business flow, decisions (D1–D13), MVP scope, open assumptions |
 | [docs/architecture.md](docs/architecture.md) | **Binding contracts**: layout, layering, config, enums, DB schema, calculations, template spec, bot and report conventions |
+| [docs/workbook-v2-plan.md](docs/workbook-v2-plan.md) | Workbook v2 decisions and phases 16-21 (accountant-style trip file) |
 | [docs/mini-app-plan.md](docs/mini-app-plan.md) | Next-track decisions, what is deliberately not built, phases, risks |
 | [docs/mini-app-architecture.md](docs/mini-app-architecture.md) | Target contracts for PostgreSQL, API/auth, frontend, trip entry and operations |
 | [docs/phases/](docs/phases/) | One self-contained brief per phase |
@@ -44,6 +45,7 @@ Next requested delivery track: a Telegram Mini App in this repository plus Postg
 | 13 | [Trip entry form](docs/phases/phase-13-trip-workspace.md) | 12 | - | Done |
 | 14 | [Trip editing and Excel in the Mini App](docs/phases/phase-14-trip-publishing-excel.md) | 13 | - | Done |
 | 15 | [Server deployment](docs/phases/phase-15-mini-app-rollout.md) | 14 | - | Deferred |
+| 16-21 | [Workbook v2](docs/workbook-v2-plan.md): schema and domain, template, parser and save, bot and API, Mini App, demo data and docs | 14 | - | Done |
 
 Phase 07 is retained as a legacy bot-only option; its relevant work is carried into 08, 10 and 15 for the new track. It is not a prerequisite for Phase 08. The diagram below records the original MVP sequence; the new dependency graph and milestone gates are in the Mini App roadmap.
 
@@ -84,24 +86,14 @@ python -m sheepbot.api          # run the API on 127.0.0.1:8000 (docs: /api/docs
 cd web && npm ci && npm run dev # Mini App dev server (see README for the dev-auth API)
 npm run lint && npm run typecheck && npm run build   # in web/
 python scripts/load_demo.py     # demo data into an empty DB (--reset to wipe business data)
+python scripts/build_template.py && python scripts/build_demo_files.py   # regenerate assets/ after changing excel/template_spec.py
 ruff format . && ruff check .   # format + lint
 docker compose up -d --build    # run in Docker (postgres -> migrate -> bot)
 ```
 
 ## Glossary
 
-| Term | Meaning |
-|---|---|
-| Рейс / reys / trip | One truck: purchase in Kazakhstan → sale in Tashkent. Unique by number. |
-| Фура | Truck |
-| Кун / день | Sales day of a trip (1, 2, 3 …) |
-| Совлик, Кучкор, Кузи, Эчки | Ewe, ram, lamb, goat (carcasses) |
-| Скидка | Weight discount. Purchase: kg per batch. Sale: kg per head from the product code, e.g. `SOV (-1KG)` = 1 kg per head |
-| Брутто / нетто | Scale weight / weight after discount |
-| Збой / субпродукты | By-products: думба, жигар, лахат, чарви, упка |
-| Выписка (hisobot) | Client statement: shipments, payments, running balance |
-| Долг / баланс | Client balance; positive = client owes |
-| Бухгалтер | Accountant; user with Upload permission |
+Domain terms, their preferred English names and the words to avoid are in [GLOSSARY.md](GLOSSARY.md); use those names in code, docs and issues. Decisions that are hard to reverse are in [docs/adr/](docs/adr/). Russian and Uzbek words (Рейс, Фура, Кун, Скидка, Выписка, Naxtga and so on) are aliases, listed next to each term there.
 
 ## Handoff notes
 
@@ -310,3 +302,28 @@ Each phase appends a short entry here when done: what was built, deviations from
 - **Round trip:** stored trip → form is identical to file → form except expenses saved without quantity, which come back as `1` (same amount). The sale price is stored in whole so'm, so thousand UZS converts back exactly. Decimals are sent with a comma and without trailing zeros.
 - Verified (dev API, browser at 390 px, Docker API): demo 101 stored vs file inputs differ only in those 4 empty quantities; unchanged re-save → identical totals and identical input; editing sale 1 (other client, +10 kg) moved exactly −3 049 200 / +3 469 200 between the two clients, revenue +420 000, payments unchanged, review showed old → new; restored. Demo 102 loaded in the app: KZT/USD/UZS expenses and by-products intact, totals equal the bot upload, trip linked to the upload (saved); reusing the upload → 409. Broken file: the same messages as the bot parser; `.pdf`, empty, 11 MB (413), non-Excel `.xlsx` refused. View-only: 403 on input, parse and save. Docker rebuilt. Demo data reset with `load_demo.py --reset --yes` and test upload files removed.
 - Not verified: choosing a file inside the Telegram mobile app (file inputs depend on the client) and the edit flow inside real Telegram.
+
+### Workbook v2 — Phases 16-21
+
+- **Why:** the accountant works in his own Excel file and found the v1 template hard to read. v2 mirrors his layout (his sheet names, Uzbek headers, per-type purchase blocks, one sheet per sales day, `Збой`, `Банк`, `Касса`) with fixed positions and live formulas. Decisions, phases and risks: [workbook-v2-plan.md](docs/workbook-v2-plan.md); the contract is [architecture section 8](docs/architecture.md). Nobody used the app yet, so migrations were squashed into one baseline (recreate a local database: drop the `public` schema, `alembic upgrade head`) and v1 code, files and demo data were removed.
+- **Schema/domain (16):** `AnimalType` + `quzi_quchqor` and `son`; product `QO'Z-QO'CH (-1KG)`; `catalog.find_product()` matches spelling variants; `sale.discount_kg` (total kg, replaces `discount_per_head`); `payment.trip_id` (cascade); `client.is_system` with the hidden cash client `Naxtga`; `purchase.note` removed.
+- **Workbook (17-18):** `template_spec.py`/`template_builder.py` (blank or filled from `TemplateData`) and `parser.py` (`RawTrip` → `validate_trip` → `ParsedTrip` with `payments` and Excel's cached `file_totals`). Purchase rows may be negative corrections (the accountant's file has one); a blank purchase date takes the previous row's date; day-sheet prices may be blank for free by-products; a `Збой` row's day comes from its date.
+- **Save semantics (18):** `save_trip` replaces the trip with the same number **and** its file payments (`payment.trip_id`); payments added in the bot or app are never touched. Payments at the sale are summed per client, date and method (note "При продаже"); the cash client's sales are paid in full automatically. `file_total_warnings` compares Excel's cached totals with the bot's result.
+- **Bot, API, app (19-20):** the preview shows payments and warnings; the API form has `payments` and the sale fields `discount_per_head`, `discount_total_kg`, `paid_thousand_uzs`, `payment_method`; the Mini App form has an "Оплаты" tab and the new sale fields. `GET /trips/{n}/input` returns payments made at the sale as plain payments (cash-client payments are recreated on save).
+- **Demo (21):** `scripts/build_demo_files.py` writes two fictional v2 workbooks (fixed seed; a correction row, a blank date, a discount override, a cash sale, bank and cash receipts); `load_demo.py` now only loads them. Result: 2 trips, 15 clients, 38 payments.
+- **Verified:** the accountant's real trip 110 (kept outside the repo) put through the v2 template reproduced his totals exactly: purchase 2 049 323 640, expenses 162 468 520, sales 2 374 003 400, profit 162 211 240, 638 heads sold, cost per kg 105 064 / 112 234 / 114 737 / 77 216 by type; saving twice kept 58 purchases, 72 sales and 10 payments and left a manual payment alone; bot preview, API preview, stored-trip round trip and the trip summary agree. Template formulas were evaluated with a spreadsheet library on sample data. Web lint, typecheck and build pass.
+- **Not verified / open:** the files were never opened in Excel itself (no cached totals until the accountant saves one there, so the warnings are only tested with injected values); the Mini App form was not clicked through in a browser or Telegram; payments are not shown on the trip page; the accountant has not seen v2 yet.
+
+## Agent skills
+
+### Issue tracker
+
+Issues live in GitHub Issues (`eshmamatovobidjon/sheep-calc-mgmt`, via the `gh` CLI). See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default five-role vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
