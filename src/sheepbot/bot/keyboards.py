@@ -52,7 +52,7 @@ def main_menu(user: BotUser | None) -> ReplyKeyboardMarkup:
             continue
         buttons = [KeyboardButton(text=i.button) for i in MENU_ITEMS if i.perm is perm]
         rows.extend(buttons[i : i + ROW_WIDTH] for i in range(0, len(buttons), ROW_WIDTH))
-    return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True, is_persistent=True)
+    return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True)
 
 
 def cancel_keyboard() -> ReplyKeyboardMarkup:
