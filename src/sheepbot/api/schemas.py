@@ -2,13 +2,21 @@
 
 import re
 from datetime import date, datetime
-from typing import Annotated
+from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, create_model, field_validator
 
 from sheepbot.api import texts
 from sheepbot.domain.enums import PaymentMethod, UserStatus
 from sheepbot.domain.formatting import today
+from sheepbot.excel.template_spec import (
+    EXPENSE_FIELDS,
+    PAYMENT_FIELDS,
+    PURCHASE_FIELDS,
+    SALE_FIELDS,
+    TRIP_FIELDS,
+    ColumnSpec,
+)
 
 CLIENT_NAME_MIN, CLIENT_NAME_MAX = 2, 100
 PHONE_MAX = 32
@@ -289,58 +297,23 @@ class UserUpdateIn(InputModel):
 
 # --- Trip form: raw values with template_spec keys and units; validated like an Excel file ---
 
-Cell = Annotated[str | None, Field(default=None, max_length=255)]
-Note = Annotated[str | None, Field(default=None, max_length=1000)]
+_CELL = Annotated[str | None, Field(max_length=255)]
+_NOTE = Annotated[str | None, Field(max_length=1000)]
 MAX_TRIP_ROWS = 5000
 
 
-class TripHeaderIn(InputModel):
-    number: Cell
-    departure_date: Cell
-    arrival_date: Cell
-    rate_kzt: Cell
-    rate_usd: Cell
-    note: Note
+def _row_model(name: str, fields: tuple[ColumnSpec, ...]) -> type[InputModel]:
+    """A form row: one optional raw string per field, keyed like the workbook column."""
+    # Free-text notes get the longer limit.
+    columns: dict[str, Any] = {f.key: (_NOTE if f.key == "note" else _CELL, None) for f in fields}
+    return create_model(name, __base__=InputModel, __module__=__name__, **columns)
 
 
-class PurchaseIn(InputModel):
-    date: Cell  # empty = previous row's date
-    animal_type: Cell  # label, e.g. "Совлик"
-    heads: Cell  # negative for a correction
-    gross_kg: Cell
-    discount_kg: Cell  # kg for the whole batch
-    price_kzt: Cell  # KZT per kg
-
-
-class ExpenseIn(InputModel):
-    item: Cell
-    qty: Cell  # empty = 1
-    unit_price: Cell
-    currency: Cell  # KZT / USD / UZS
-    note: Note
-
-
-class SaleIn(InputModel):
-    day: Cell
-    date: Cell
-    client: Cell
-    product: Cell  # product code, e.g. "SOV (-1KG)"; by-products too
-    heads: Cell
-    gross_kg: Cell
-    price_thousand_uzs: Cell  # thousand UZS per kg, as in the template
-    discount_per_head: Cell  # kg per head; empty = the product's discount
-    discount_total_kg: Cell  # kg for the whole row; wins over discount_per_head
-    paid_thousand_uzs: Cell  # paid at the sale, thousand UZS
-    payment_method: Cell  # label; empty = cash
-    note: Note
-
-
-class TripPaymentIn(InputModel):
-    date: Cell
-    client: Cell
-    amount_uzs: Cell  # whole UZS
-    payment_method: Cell  # label; empty = cash
-    note: Note
+TripHeaderIn = _row_model("TripHeaderIn", TRIP_FIELDS)
+PurchaseIn = _row_model("PurchaseIn", PURCHASE_FIELDS)
+ExpenseIn = _row_model("ExpenseIn", EXPENSE_FIELDS)
+SaleIn = _row_model("SaleIn", SALE_FIELDS)
+TripPaymentIn = _row_model("TripPaymentIn", PAYMENT_FIELDS)
 
 
 class TripInput(InputModel):

@@ -1,5 +1,6 @@
 """Mini App trip form: same fields and units as the Excel template, same validation."""
 
+from collections.abc import Callable
 from datetime import date
 from decimal import Decimal
 from typing import Any
@@ -30,7 +31,17 @@ from sheepbot.domain.trip_rows import (
     ValidatedTrip,
 )
 from sheepbot.excel.parser import ParseResult, RawRow, RawTrip, validate_trip
-from sheepbot.excel.template_spec import SHEET_PURCHASES, SHEET_TRIP
+from sheepbot.excel.template_spec import (
+    EXPENSE_FIELDS,
+    PAYMENT_FIELDS,
+    PURCHASE_FIELDS,
+    SALE_FIELDS,
+    SHEET_PURCHASES,
+    SHEET_TRIP,
+    TRIP_FIELDS,
+    ColumnKind,
+    ColumnSpec,
+)
 
 # Form sections double as the sheet label of their rows, so errors map back to a field.
 PURCHASES, EXPENSES, SALES, PAYMENTS = "purchases", "expenses", "sales", "payments"
@@ -101,63 +112,81 @@ def _thousands(uzs: int) -> str | None:
     return _num(Decimal(uzs) / THOUSAND) if uzs else None
 
 
+_CHOICE_LABELS = {
+    "animal_types": ANIMAL_TYPE_LABELS,
+    "currencies": CURRENCY_LABELS,
+    "methods": PAYMENT_METHOD_LABELS,
+}
+
+
+def _form_value(column: ColumnSpec, value: Any) -> str | None:
+    """One record value as form text, by the column's kind."""
+    if value is None:
+        return None
+    match column.kind:
+        case ColumnKind.DECIMAL:
+            return _num(value)
+        case ColumnKind.DATE:
+            return _date(value)
+        case ColumnKind.INT:
+            return str(value)
+        case ColumnKind.CHOICE:
+            labels = _CHOICE_LABELS.get(column.list_name or "")
+            return labels[value] if labels else str(value)
+        case _:
+            return value
+
+
+def _form_row(
+    fields: tuple[ColumnSpec, ...],
+    row: Any,
+    attrs: dict[str, str] | None = None,
+    custom: dict[str, Callable[[Any], str | None]] | None = None,
+) -> dict[str, str | None]:
+    """Form values of a record. `attrs` maps a field to a differently named record attribute;
+    `custom` replaces the kind-driven conversion where the record is not a plain rendering."""
+    attrs, custom = attrs or {}, custom or {}
+    return {
+        f.key: custom[f.key](row)
+        if f.key in custom
+        else _form_value(f, getattr(row, attrs.get(f.key, f.key)))
+        for f in fields
+    }
+
+
 def input_from_parsed(parsed: ValidatedTrip) -> TripInput:
     """Normalized values (labels, product codes) in the form's units; row order kept."""
     return TripInput(
-        trip=TripHeaderIn(
-            number=str(parsed.number),
-            departure_date=_date(parsed.departure_date),
-            arrival_date=_date(parsed.arrival_date),
-            rate_kzt=_num(parsed.rate_kzt),
-            rate_usd=_num(parsed.rate_usd),
-            note=parsed.note,
-        ),
+        trip=TripHeaderIn(**_form_row(TRIP_FIELDS, parsed)),
         purchases=[
             PurchaseIn(
-                date=_date(p.date),
-                animal_type=ANIMAL_TYPE_LABELS[p.animal_type],
-                heads=str(p.heads),
-                gross_kg=_num(p.gross_kg),
-                discount_kg=_num(p.discount_kg) if p.discount_kg else None,
-                price_kzt=_num(p.price_kzt),
+                **_form_row(
+                    PURCHASE_FIELDS,
+                    p,
+                    custom={
+                        "discount_kg": lambda p: _num(p.discount_kg) if p.discount_kg else None
+                    },
+                )
             )
             for p in parsed.purchases
         ],
-        expenses=[
-            ExpenseIn(
-                item=e.item,
-                qty=_num(e.qty),
-                unit_price=_num(e.unit_price),
-                currency=CURRENCY_LABELS[e.currency],
-                note=e.note,
-            )
-            for e in parsed.expenses
-        ],
+        expenses=[ExpenseIn(**_form_row(EXPENSE_FIELDS, e)) for e in parsed.expenses],
         sales=[
             SaleIn(
-                day=str(s.day),
-                date=_date(s.date),
-                client=s.client,
-                product=s.product_code,
-                heads=None if s.heads is None else str(s.heads),
-                gross_kg=_num(s.gross_kg),
-                price_thousand_uzs=_num(s.price_thousand_uzs),
-                discount_per_head=None,
-                discount_total_kg=_num(s.discount_kg),
-                paid_thousand_uzs=_thousands(s.paid_uzs),
-                payment_method=PAYMENT_METHOD_LABELS[s.payment_method],
-                note=s.note,
+                **_form_row(
+                    SALE_FIELDS,
+                    s,
+                    attrs={"product": "product_code", "discount_total_kg": "discount_kg"},
+                    custom={
+                        "paid_thousand_uzs": lambda s: _thousands(s.paid_uzs),
+                        "discount_per_head": lambda s: None,
+                    },
+                )
             )
             for s in parsed.sales
         ],
         payments=[
-            TripPaymentIn(
-                date=_date(p.date),
-                client=p.client,
-                amount_uzs=str(p.amount_uzs),
-                payment_method=PAYMENT_METHOD_LABELS[p.method],
-                note=p.note,
-            )
+            TripPaymentIn(**_form_row(PAYMENT_FIELDS, p, attrs={"payment_method": "method"}))
             for p in parsed.payments
         ],
     )

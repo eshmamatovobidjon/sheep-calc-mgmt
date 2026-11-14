@@ -441,6 +441,18 @@ CLIENTS_TABLE = TableSpec(
     last_row=CLIENTS_LAST_ROW,
 )
 
+# --- Row fields: every input of a trip row, in the workbook and in the Mini App form ---
+# The form request models and the form conversions derive from these, so a row is defined once.
+
+TRIP_FIELDS = TRIP_COLUMNS
+PURCHASE_FIELDS = (
+    *(c for c in PURCHASE_COLUMNS if not c.computed),
+    ANIMAL_TYPE_COLUMN,
+)
+EXPENSE_FIELDS = EXPENSES_TABLE.input_columns
+SALE_FIELDS = (DAY_NUMBER_COLUMN, DAY_DATE_COLUMN, *DAY_TABLE.input_columns)
+PAYMENT_FIELDS = CASH_TABLE.input_columns
+
 TOTAL_KEYS = frozenset(
     {
         "heads",

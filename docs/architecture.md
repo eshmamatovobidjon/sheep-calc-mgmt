@@ -368,6 +368,12 @@ Rules per row: a purchase needs heads ≠ 0, gross ≠ 0 of the same sign, and n
 
 **Cached totals:** when the file was last calculated by Excel, the parser keeps its day, purchase-block and expense totals as `FileTotal`s (a day total carries its day number and the positions of the sales it covers, so by-product sheet rows stay out of it). `trips.file_total_warnings(validated, computed)` compares them with the bot's result (tolerance about 2 so'm per row) and the preview shows a warning where they differ, which exposes typed-over formulas. A file never opened in Excel has no cached values and is not compared.
 
+**Row fields (defined once):** `template_spec.py` lists every input of a trip row (`TRIP_FIELDS`, `PURCHASE_FIELDS`, `EXPENSE_FIELDS`, `SALE_FIELDS`, `PAYMENT_FIELDS`): the workbook's input columns plus the form-only inputs (a sale's day and date, a purchase's animal type). The Mini App's request models (`TripHeaderIn`, `PurchaseIn`, `ExpenseIn`, `SaleIn`, `TripPaymentIn` in `api/schemas.py`) are generated from them, and `trip_form.input_from_parsed` renders each record as form text by column kind, with explicit exceptions only where the form differs from a plain rendering (thousand-so'm paid, a purchase's zero discount, the sale's blank per-head discount). Adding a field to a row means editing:
+1. its `ColumnSpec` in `template_spec.py` (the template, the parser's column mapping and the form model follow);
+2. the validated record in `domain/trip_rows.py`, the parser's `_sale_rows` etc., and `trip_form.parsed_from_trip`;
+3. the ORM column plus an Alembic migration, and `services/trips.py` when it is stored;
+4. the Mini App's types, new-row defaults, editor and label (`web/src`).
+
 ---
 
 ## 9. Bot conventions
