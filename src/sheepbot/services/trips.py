@@ -27,7 +27,13 @@ from sheepbot.domain.calculations import PurchaseLine, SaleLine, TripTotals
 from sheepbot.domain.catalog import CASH_CLIENT_NAME
 from sheepbot.domain.enums import ANIMAL_TYPE_LABELS, AnimalType, PaymentMethod, UploadStatus
 from sheepbot.domain.formatting import fmt_money
-from sheepbot.excel.parser import ExpenseRow, FileTotalKind, ParsedTrip, PurchaseRow, SaleRow
+from sheepbot.domain.trip_rows import (
+    ExpenseRow,
+    FileTotalKind,
+    PurchaseRow,
+    SaleRow,
+    ValidatedTrip,
+)
 from sheepbot.services.clients import get_or_create_client, normalize_client_name
 
 FILE_NAME_MAX = 255
@@ -146,7 +152,7 @@ def _sale_payments(sales: list[ComputedSale]) -> list[ComputedPayment]:
     return list(grouped.values())
 
 
-def compute_trip(parsed: ParsedTrip, products: dict[str, Product]) -> ComputedTrip:
+def compute_trip(parsed: ValidatedTrip, products: dict[str, Product]) -> ComputedTrip:
     purchases = []
     for p in parsed.purchases:
         net = calc.purchase_net_kg(p.gross_kg, p.discount_kg)
@@ -205,17 +211,17 @@ def compute_trip(parsed: ParsedTrip, products: dict[str, Product]) -> ComputedTr
     return ComputedTrip(purchases, expenses, sales, payments, totals)
 
 
-def file_total_warnings(parsed: ParsedTrip, computed: ComputedTrip) -> list[str]:
+def file_total_warnings(parsed: ValidatedTrip, computed: ComputedTrip) -> list[str]:
     """Where Excel's own totals differ from the bot's result (typed-over formulas, stale cache)."""
     warnings = []
     for total in parsed.file_totals:
         match total.kind:
             case FileTotalKind.DAY_AMOUNT:
-                lines = [s for s in computed.sales if s.row.sheet == total.ref]
+                lines = [computed.sales[i] for i in total.sales]
                 ours = Decimal(sum(s.line.amount_uzs for s in lines))
                 theirs = total.value * calc.THOUSAND
                 tolerance = Decimal(2 * len(lines) + 1)
-                label = f"лист «{total.ref}»"
+                label = f"день {total.ref}"
             case FileTotalKind.PURCHASE_KZT:
                 lines = [ln for p, ln in computed.purchases if p.animal_type.value == total.ref]
                 ours = sum((ln.amount_kzt for ln in lines), Decimal(0))
@@ -258,7 +264,7 @@ def _client_names(computed: ComputedTrip) -> dict[str, str]:
     return names
 
 
-async def build_preview(session: AsyncSession, parsed: ParsedTrip) -> TripPreview:
+async def build_preview(session: AsyncSession, parsed: ValidatedTrip) -> TripPreview:
     computed = compute_trip(parsed, await _products(session))
     existing = await session.scalar(select(Trip.id).where(Trip.number == parsed.number))
 
@@ -276,7 +282,7 @@ async def build_preview(session: AsyncSession, parsed: ParsedTrip) -> TripPrevie
 
 
 async def save_trip(
-    session: AsyncSession, parsed: ParsedTrip, upload: Upload | None, user: BotUser
+    session: AsyncSession, parsed: ValidatedTrip, upload: Upload | None, user: BotUser
 ) -> Trip:
     """Replace a trip with the same number (and its payments); create missing clients; insert rows.
 

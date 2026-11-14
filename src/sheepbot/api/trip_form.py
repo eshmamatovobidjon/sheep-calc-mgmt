@@ -22,17 +22,14 @@ from sheepbot.domain.enums import (
     PAYMENT_METHOD_LABELS,
     PaymentMethod,
 )
-from sheepbot.excel.parser import (
+from sheepbot.domain.trip_rows import (
     ExpenseRow,
-    ParsedTrip,
-    ParseResult,
     PaymentRow,
     PurchaseRow,
-    RawRow,
-    RawTrip,
     SaleRow,
-    validate_trip,
+    ValidatedTrip,
 )
+from sheepbot.excel.parser import ParseResult, RawRow, RawTrip, validate_trip
 from sheepbot.excel.template_spec import SHEET_PURCHASES, SHEET_TRIP
 
 # Form sections double as the sheet label of their rows, so errors map back to a field.
@@ -78,7 +75,7 @@ def field_errors(result: ParseResult) -> dict[str, str]:
 
 
 def validated(body: TripInput):
-    """The ParsedTrip, or FieldErrors with every problem mapped to its form field."""
+    """The ValidatedTrip, or FieldErrors with every problem mapped to its form field."""
     result = validate_trip(raw_trip(body))
     if result.trip is None:
         detail = texts.TRIP_INVALID_TRUNCATED if result.too_many_errors else texts.TRIP_INVALID
@@ -104,7 +101,7 @@ def _thousands(uzs: int) -> str | None:
     return _num(Decimal(uzs) / THOUSAND) if uzs else None
 
 
-def input_from_parsed(parsed: ParsedTrip) -> TripInput:
+def input_from_parsed(parsed: ValidatedTrip) -> TripInput:
     """Normalized values (labels, product codes) in the form's units; row order kept."""
     return TripInput(
         trip=TripHeaderIn(
@@ -166,14 +163,14 @@ def input_from_parsed(parsed: ParsedTrip) -> TripInput:
     )
 
 
-def parsed_from_trip(trip: Trip) -> ParsedTrip:
+def parsed_from_trip(trip: Trip) -> ValidatedTrip:
     """A stored trip (children and payments loaded, ordered by row_no) as the parser would give it.
 
     The sale price goes back to thousand UZS per kg (exact: it is stored in whole so'm). Payments
     made at the sale come back as plain trip payments; cash-client payments are left out because
     saving recreates them. An expense saved without quantity comes back as quantity 1.
     """
-    return ParsedTrip(
+    return ValidatedTrip(
         number=trip.number,
         departure_date=trip.departure_date,
         arrival_date=trip.arrival_date,
@@ -181,19 +178,14 @@ def parsed_from_trip(trip: Trip) -> ParsedTrip:
         rate_usd=trip.rate_usd,
         note=trip.note,
         purchases=[
-            PurchaseRow(
-                p.row_no, p.date, p.animal_type, p.heads, p.gross_kg, p.discount_kg, p.price_kzt
-            )
+            PurchaseRow(p.date, p.animal_type, p.heads, p.gross_kg, p.discount_kg, p.price_kzt)
             for p in trip.purchases
         ],
         expenses=[
-            ExpenseRow(e.row_no, e.item, e.qty, e.unit_price, e.currency, e.note)
-            for e in trip.expenses
+            ExpenseRow(e.item, e.qty, e.unit_price, e.currency, e.note) for e in trip.expenses
         ],
         sales=[
             SaleRow(
-                row_no=s.row_no,
-                sheet=SALES,
                 day=s.day,
                 date=s.date,
                 client=s.client.name,
@@ -209,8 +201,8 @@ def parsed_from_trip(trip: Trip) -> ParsedTrip:
             for s in trip.sales
         ],
         payments=[
-            PaymentRow(i, PAYMENTS, p.date, p.client.name, p.amount_uzs, p.method, p.note)
-            for i, p in enumerate(sorted(trip.payments, key=lambda p: p.id), start=1)
+            PaymentRow(p.date, p.client.name, p.amount_uzs, p.method, p.note)
+            for p in sorted(trip.payments, key=lambda p: p.id)
             if not p.is_deleted and not p.client.is_system
         ],
     )

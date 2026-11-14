@@ -1,4 +1,4 @@
-"""Trip workbook (v2) or form values -> ParsedTrip, or a list of errors. No DB access.
+"""Trip workbook (v2) or form values -> ValidatedTrip, or a list of errors. No DB access.
 
 The workbook reader produces a RawTrip with unconverted values keyed by template_spec column
 keys; validate_trip() checks it. The Mini App form builds a RawTrip from its fields, so Excel
@@ -10,7 +10,6 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
-from enum import StrEnum
 from io import BytesIO
 from typing import Any
 
@@ -24,11 +23,18 @@ from sheepbot.domain.enums import (
     ANIMAL_TYPE_LABELS,
     CURRENCY_LABELS,
     PAYMENT_METHOD_LABELS,
-    AnimalType,
-    Currency,
     PaymentMethod,
 )
 from sheepbot.domain.formatting import parse_date
+from sheepbot.domain.trip_rows import (
+    ExpenseRow,
+    FileTotal,
+    FileTotalKind,
+    PaymentRow,
+    PurchaseRow,
+    SaleRow,
+    ValidatedTrip,
+)
 from sheepbot.excel import template_spec as spec
 from sheepbot.excel.template_spec import ColumnKind, ColumnSpec, TableSpec, normalize_header
 
@@ -88,88 +94,9 @@ class ParseError:
         return f"{prefix}: {self.message}" if prefix else self.message
 
 
-@dataclass(frozen=True, slots=True)
-class PurchaseRow:
-    row_no: int
-    date: date
-    animal_type: AnimalType
-    heads: int
-    gross_kg: Decimal
-    discount_kg: Decimal
-    price_kzt: Decimal
-
-
-@dataclass(frozen=True, slots=True)
-class ExpenseRow:
-    row_no: int
-    item: str
-    qty: Decimal | None
-    unit_price: Decimal
-    currency: Currency
-    note: str | None
-
-
-@dataclass(frozen=True, slots=True)
-class SaleRow:
-    row_no: int
-    sheet: str
-    day: int
-    date: date
-    client: str
-    product_code: str
-    heads: int | None
-    gross_kg: Decimal
-    price_thousand_uzs: Decimal
-    discount_kg: Decimal | None  # total override; None = heads x the product's discount
-    paid_uzs: int
-    payment_method: PaymentMethod
-    note: str | None
-
-
-@dataclass(frozen=True, slots=True)
-class PaymentRow:
-    row_no: int
-    sheet: str
-    date: date
-    client: str
-    amount_uzs: int
-    method: PaymentMethod
-    note: str | None
-
-
-class FileTotalKind(StrEnum):
-    DAY_AMOUNT = "day_amount"  # ref = sheet name, thousand UZS
-    PURCHASE_KZT = "purchase_kzt"  # ref = animal type value, KZT
-    EXPENSES_UZS = "expenses_uzs"  # ref = "", UZS
-
-
-@dataclass(frozen=True, slots=True)
-class FileTotal:
-    """A total as Excel last calculated it; compared with the bot's own result."""
-
-    kind: FileTotalKind
-    ref: str
-    value: Decimal
-
-
-@dataclass(frozen=True, slots=True)
-class ParsedTrip:
-    number: int
-    departure_date: date
-    arrival_date: date | None
-    rate_kzt: Decimal
-    rate_usd: Decimal
-    note: str | None
-    purchases: list[PurchaseRow]
-    expenses: list[ExpenseRow]
-    sales: list[SaleRow]
-    payments: list[PaymentRow]
-    file_totals: list[FileTotal] = field(default_factory=list)
-
-
 @dataclass(slots=True)
 class ParseResult:
-    trip: ParsedTrip | None
+    trip: ValidatedTrip | None
     errors: list[ParseError] = field(default_factory=list)
     too_many_errors: bool = False
 
@@ -563,7 +490,6 @@ def _purchase_rows(
         else:
             result.append(
                 PurchaseRow(
-                    row_no=row.row_no,
                     date=on,
                     animal_type=ANIMAL_BY_LABEL[r["animal_type"]],
                     heads=heads,
@@ -612,8 +538,6 @@ def _sale_row(row: RawRow, r: dict[str, Any], day: int, errors: _Errors) -> Sale
         errors.add(row.sheet, row.row_no, table.column("gross_kg"), message)
         return None
     return SaleRow(
-        row_no=row.row_no,
-        sheet=row.sheet,
         day=day,
         date=r["date"],
         client=r["client"],
@@ -630,13 +554,15 @@ def _sale_row(row: RawRow, r: dict[str, Any], day: int, errors: _Errors) -> Sale
 
 def _sale_rows(
     day_rows: list[RawRow] | None, byproduct_rows: list[RawRow] | None, errors: _Errors
-) -> list[SaleRow]:
+) -> tuple[list[SaleRow], list[str]]:
+    """The sales and, aligned with them, the sheet each one came from."""
     day_columns = [*spec.DAY_TABLE.input_columns, spec.DAY_NUMBER_COLUMN, spec.DAY_DATE_COLUMN]
-    sales = [
-        sale
-        for row, r in _convert_rows(day_columns, day_rows, errors)
-        if (sale := _sale_row(row, r, r["day"], errors)) is not None
-    ]
+    sales: list[SaleRow] = []
+    sheets: list[str] = []
+    for row, r in _convert_rows(day_columns, day_rows, errors):
+        if (sale := _sale_row(row, r, r["day"], errors)) is not None:
+            sales.append(sale)
+            sheets.append(row.sheet)
     day_dates = {s.day: s.date for s in sales}
 
     by_columns = spec.BYPRODUCTS_TABLE.input_columns
@@ -651,7 +577,8 @@ def _sale_rows(
         sale = _sale_row(row, {**r, "heads": None}, day, errors)
         if sale is not None:
             sales.append(sale)
-    return sales
+            sheets.append(row.sheet)
+    return sales, sheets
 
 
 def _day_for_date(day_dates: dict[int, date], on: date) -> int:
@@ -666,11 +593,9 @@ def _payment_rows(
     bank: list[RawRow] | None, cash: list[RawRow] | None, errors: _Errors
 ) -> list[PaymentRow]:
     result = []
-    for row, r in _convert_rows(spec.BANK_TABLE.input_columns, bank, errors):
+    for _, r in _convert_rows(spec.BANK_TABLE.input_columns, bank, errors):
         result.append(
             PaymentRow(
-                row.row_no,
-                row.sheet,
                 r["date"],
                 r["client"],
                 r["amount_uzs"],
@@ -678,12 +603,10 @@ def _payment_rows(
                 r["payer"],
             )
         )
-    for row, r in _convert_rows(spec.CASH_TABLE.input_columns, cash, errors):
+    for _, r in _convert_rows(spec.CASH_TABLE.input_columns, cash, errors):
         method = _method(r["payment_method"], PaymentMethod.CASH)
         result.append(
             PaymentRow(
-                row.row_no,
-                row.sheet,
                 r["date"],
                 r["client"],
                 r["amount_uzs"],
@@ -694,7 +617,16 @@ def _payment_rows(
     return result
 
 
-def _validate(raw: RawTrip, errors: _Errors) -> ParsedTrip | None:
+def _scope_day_total(total: FileTotal, sale_sheets: list[str]) -> FileTotal:
+    """A day total read from a sheet name becomes day number plus the sales it covers."""
+    if total.kind is not FileTotalKind.DAY_AMOUNT:
+        return total
+    day = spec.day_sheet_number(total.ref)
+    members = tuple(i for i, sheet in enumerate(sale_sheets) if sheet == total.ref)
+    return FileTotal(total.kind, str(day), total.value, members)
+
+
+def _validate(raw: RawTrip, errors: _Errors) -> ValidatedTrip | None:
     trip = (
         _convert_record(spec.TRIP_COLUMNS, spec.SHEET_TRIP, None, raw.trip, errors)
         if raw.trip is not None
@@ -707,7 +639,6 @@ def _validate(raw: RawTrip, errors: _Errors) -> ParsedTrip | None:
         errors.add(spec.SHEET_PURCHASES, None, None, MSG_NO_PURCHASES)
     expenses = [
         ExpenseRow(
-            row_no=row.row_no,
             item=r["item"],
             qty=r["qty"],
             unit_price=r["unit_price"],
@@ -716,14 +647,14 @@ def _validate(raw: RawTrip, errors: _Errors) -> ParsedTrip | None:
         )
         for row, r in _convert_rows(spec.EXPENSES_TABLE.input_columns, raw.expenses, errors)
     ]
-    sales = _sale_rows(raw.sales, raw.byproducts, errors)
+    sales, sale_sheets = _sale_rows(raw.sales, raw.byproducts, errors)
     if raw.sales is not None and not raw.sales and not raw.byproducts:
         errors.add(None, None, None, MSG_NO_SALES)
     payments = _payment_rows(raw.bank, raw.cash, errors)
 
     if errors.items or trip is None:
         return None
-    return ParsedTrip(
+    return ValidatedTrip(
         number=trip["number"],
         departure_date=trip["departure_date"],
         arrival_date=trip["arrival_date"],
@@ -734,11 +665,11 @@ def _validate(raw: RawTrip, errors: _Errors) -> ParsedTrip | None:
         expenses=expenses,
         sales=sales,
         payments=payments,
-        file_totals=raw.file_totals,
+        file_totals=[_scope_day_total(t, sale_sheets) for t in raw.file_totals],
     )
 
 
-def _result(errors: _Errors, trip: ParsedTrip | None) -> ParseResult:
+def _result(errors: _Errors, trip: ValidatedTrip | None) -> ParseResult:
     if errors.items:
         return ParseResult(None, errors.items, errors.truncated)
     return ParseResult(trip)

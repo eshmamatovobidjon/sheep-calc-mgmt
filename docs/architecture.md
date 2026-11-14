@@ -61,12 +61,13 @@ sheep-calc-mgmt/
 │   ├── domain/
 │   │   ├── enums.py                        # enums + Russian labels (section 5)
 │   │   ├── catalog.py                      # PRODUCT_CATALOG constant (section 5)
+│   │   ├── trip_rows.py                    # ValidatedTrip and its row records (section 8)
 │   │   ├── calculations.py                 # pure calculation functions (section 7)
 │   │   └── formatting.py                   # number/date formatting and parsing (section 11)
 │   ├── excel/
 │   │   ├── template_spec.py                # single source of truth for the workbook (section 8)
 │   │   ├── template_builder.py             # spec -> .xlsx bytes (blank or filled); used by bot and scripts
-│   │   └── parser.py                       # xlsx or form values -> ParsedTrip + errors
+│   │   └── parser.py                       # xlsx or form values -> ValidatedTrip + errors
 │   ├── services/
 │   │   ├── users.py
 │   │   ├── clients.py
@@ -85,7 +86,7 @@ sheep-calc-mgmt/
 │   │   ├── deps.py                         # per-request AsyncSession
 │   │   ├── schemas.py                      # response models
 │   │   ├── texts.py                        # Russian API messages
-│   │   ├── trip_form.py                    # form JSON <-> RawTrip / ParsedTrip
+│   │   ├── trip_form.py                    # form JSON <-> RawTrip / ValidatedTrip
 │   │   └── routers/                        # health, me, clients, payments, trips, uploads, reports, users
 │   └── bot/
 │       ├── app.py                          # Bot, Dispatcher, middlewares, routers, commands
@@ -131,6 +132,7 @@ flowchart TD
 - **`DbSessionMiddleware`** opens one session per update, commits after the handler returns, rolls back on exception.
 - **`domain/`** is pure Python: no DB, no Telegram, no I/O.
 - **`excel/parser.py`** does not touch the DB; it returns dataclasses.
+- **`services/` never imports `excel/`.** The records a validated trip is made of (`ValidatedTrip`, `PurchaseRow`, `SaleRow`, …) live in `domain/trip_rows.py` and carry no sheet names or source row numbers; the parser and the Mini App form produce them, `services/trips.py` consumes them.
 - **Report builders** take dataclasses and return `bytes`; they do not query the DB.
 - Russian user-facing text lives only in: `bot/texts.py`, `api/texts.py`, labels in `domain/enums.py`, `excel/template_spec.py`, `excel/parser.py` (validation messages), `reports/`. Code, identifiers, comments and docs are English.
 - **API routers** are thin like bot handlers: they call the same services. Write endpoints commit before returning.
@@ -362,9 +364,9 @@ Header text may carry a `*` (required) and is compared after `normalize_header()
 
 Rules per row: a purchase needs heads ≠ 0, gross ≠ 0 of the same sign, and net kg of that sign after the discount; an animal sale needs heads, a price > 0 and net kg > 0 after its discount (default heads × product discount, or the row override); a by-product sale ignores heads and may have price 0. Payments at the sale are rounded to whole so'm and become payments with the sale's date and method; the cash client (`Naxtga`) is always paid in full whatever the paid column says.
 
-**Raw/validated split:** `_read_workbook` produces `RawTrip` (`RawRow(sheet, row_no, values)` lists for purchases, expenses, day sales, by-products, bank, cash, plus Excel's cached totals); `validate_trip(raw) -> ParseResult` applies every rule and returns `ParsedTrip(purchases, expenses, sales, payments, file_totals)`. The Mini App form builds the same `RawTrip` from JSON (`api/trip_form.py`; row number = index + 1, sheet label = form section, payments go in as cash-sheet rows), so Excel and the form share one set of checks and messages. `ParseError.key` is the column key, used to map errors to form fields.
+**Raw/validated split:** `_read_workbook` produces `RawTrip` (`RawRow(sheet, row_no, values)` lists for purchases, expenses, day sales, by-products, bank, cash, plus Excel's cached totals); `validate_trip(raw) -> ParseResult` applies every rule and returns `ValidatedTrip(purchases, expenses, sales, payments, file_totals)` (records from `domain/trip_rows.py`). The Mini App form builds the same `RawTrip` from JSON (`api/trip_form.py`; row number = index + 1, sheet label = form section, payments go in as cash-sheet rows), so Excel and the form share one set of checks and messages. `ParseError.key` is the column key, used to map errors to form fields.
 
-**Cached totals:** when the file was last calculated by Excel, the parser keeps its day, purchase-block and expense totals as `FileTotal`s. `trips.file_total_warnings(parsed, computed)` compares them with the bot's result (tolerance about 2 so'm per row) and the preview shows a warning where they differ, which exposes typed-over formulas. A file never opened in Excel has no cached values and is not compared.
+**Cached totals:** when the file was last calculated by Excel, the parser keeps its day, purchase-block and expense totals as `FileTotal`s (a day total carries its day number and the positions of the sales it covers, so by-product sheet rows stay out of it). `trips.file_total_warnings(validated, computed)` compares them with the bot's result (tolerance about 2 so'm per row) and the preview shows a warning where they differ, which exposes typed-over formulas. A file never opened in Excel has no cached values and is not compared.
 
 ---
 
